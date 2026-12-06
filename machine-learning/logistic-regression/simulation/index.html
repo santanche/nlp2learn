@@ -267,7 +267,6 @@
     svg.chart .boundary { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 6 4; opacity: .65; fill: none; }
     svg.chart .boundary-surf { stroke: var(--ink); stroke-width: 2.2; }
     svg.chart .region-lbl { fill: var(--ink); font-weight: 600; }
-    svg.chart .lbl-boundary { fill: var(--ink); }
     svg.chart .halo { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
 
     /* 3D charts */
@@ -773,40 +772,31 @@
 
   const clampTo = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-  // Decision regions of a one-input model over [xd0, xd1]: z = w v + b ≥ 0 is
-  // predicted true. Returns the background bands and their labels separately,
-  // so the labels can be drawn above the curve.
-  function regions1D(P, xd, w, b, posLbl, negLbl) {
-    const [d0, d1] = xd;
-    const parts = [];
-    if (Math.abs(w) < 1e-12) parts.push([d0, d1, b >= 0]);
-    else {
-      const xc = clampTo(-b / w, d0, d1);
-      parts.push([d0, xc, w < 0], [xc, d1, w > 0]);
-    }
-    let bg = '', fg = '';
-    for (const [a, c, pos] of parts) {
-      if (c - a <= 0) continue;
-      const xa = P.sx(a), xb = P.sx(c);
-      bg += `<rect class="${pos ? 'region-pos' : 'region-neg'}" x="${xa}" y="${M.t}" width="${xb - xa}" height="${H - M.t - M.b}"/>`;
-      // true label near the bottom, false label near the top: the curve is
-      // high in the true region and low in the false one, so it stays clear
-      if (xb - xa > 170) {
-        fg += `<text class="region-lbl halo" x="${(xa + xb) / 2}" y="${pos ? H - M.b - 26 : M.t + 16}" text-anchor="middle">${pos ? posLbl : negLbl}</text>`;
-      }
+  // Decision regions on the vertical axis: values ≥ thr (z ≥ 0, ŷ ≥ 0.5) are
+  // predicted true, values below are predicted false. Returns the background
+  // bands and, separately, the boundary line and labels (drawn above the curve).
+  // Each label sits on the threshold line at the end where the curve is on the
+  // other side of it (left end for w > 0, right end for w < 0), so it stays clear.
+  // sampleY: screen y of the sample, whose value label also sits at the left end.
+  function regionsY(P, yd, thr, w, posLbl, negLbl, sampleY) {
+    const t = clampTo(thr, yd[0], yd[1]), Y = P.sy(t);
+    const x0 = M.l, x1 = W - M.r;
+    let bg = '';
+    if (yd[1] > t) bg += `<rect class="region-pos" x="${x0}" y="${M.t}" width="${x1 - x0}" height="${Y - M.t}"/>`;
+    if (t > yd[0]) bg += `<rect class="region-neg" x="${x0}" y="${Y}" width="${x1 - x0}" height="${H - M.b - Y}"/>`;
+    let fg = '';
+    if (thr >= yd[0] && thr <= yd[1]) {
+      const posLeft = w >= 0;
+      const ly = py => (py < M.t + 20 ? py + 16 : py - 6);          // as in samplePoint
+      const at = (left, y) => {
+        const clash = left && sampleY !== undefined && Math.abs(ly(sampleY) - y) < 16;
+        return left ? `x="${x0 + (clash ? 110 : 8)}" text-anchor="start"` : `x="${x1 - 8}" text-anchor="end"`;
+      };
+      fg += `<line class="boundary" x1="${x0}" x2="${x1}" y1="${Y}" y2="${Y}"/>`;
+      fg += `<text class="region-lbl halo" ${at(posLeft, Y - 8)} y="${Y - 8}">↑ ${posLbl}</text>`;
+      fg += `<text class="region-lbl halo" ${at(!posLeft, Y + 18)} y="${Y + 18}">↓ ${negLbl}</text>`;
     }
     return { bg, fg };
-  }
-
-  // vertical dashed boundary where w v + b = 0, labelled on its false side
-  function boundary1D(P, xd, w, b, lbl) {
-    if (Math.abs(w) < 1e-12) return '';
-    const x0 = -b / w;
-    if (x0 < xd[0] || x0 > xd[1]) return '';
-    const X = P.sx(x0);
-    const tx = w > 0 ? X - 7 : X + 17;
-    return `<line class="boundary" x1="${X}" x2="${X}" y1="${M.t}" y2="${H - M.b}"/>` +
-      `<text class="lbl-boundary halo" transform="translate(${tx} ${M.t + 4}) rotate(-90)" text-anchor="end">${lbl}</text>`;
   }
 
   // sample point with its guides to both axes
@@ -830,10 +820,9 @@
   function linearChart(id, o) {
     const { w, b, x, xd, zd, shade, xName = 'x' } = o;
     const P = makePlot(xd, zd, xName, `z = w·${xName} + b`, id);
-    const R = shade ? regions1D(P, xd, w, b, 'z ≥ 0 → true (1)', 'z < 0 → false (0)') : { bg: '', fg: '' };
+    const R = shade ? regionsY(P, zd, 0, w, 'z ≥ 0 → true (1)', 'z < 0 → false (0)', P.sy(clampTo(w * x + b, zd[0], zd[1]))) : { bg: '', fg: '' };
     let s = P.s + R.bg;
-    if (zd[0] < 0 && zd[1] > 0) s += `<line class="faint" x1="${M.l}" x2="${W - M.r}" y1="${P.sy(0)}" y2="${P.sy(0)}"/>`;
-    if (shade) s += boundary1D(P, xd, w, b, `z = 0 at ${xName} = ${plain(-b / w)}`);
+    if (!shade && zd[0] < 0 && zd[1] > 0) s += `<line class="faint" x1="${M.l}" x2="${W - M.r}" y1="${P.sy(0)}" y2="${P.sy(0)}"/>`;
     s += `<path class="curve" ${P.clip} d="${pathOf(v => w * v + b, xd[0], xd[1], P.sx, P.sy, 2)}"/>`;
     s += R.fg;
     s += samplePoint(P, xd, zd, x, w * x + b, xName, 'z');
@@ -842,12 +831,11 @@
 
   // σ(w v + b) over v ∈ xd  (logistic regression, one input)
   function logisticChart(id, o) {
-    const { w, b, x, xd, shade, xName = 'x', yName = 'ŷ', yTitle = yName, boundaryLbl } = o;
+    const { w, b, x, xd, shade, xName = 'x', yName = 'ŷ', yTitle = yName } = o;
     const P = makePlot(xd, [0, 1], xName, yTitle, id);
-    const R = shade ? regions1D(P, xd, w, b, `${yName} ≥ 0.5 → true (1)`, `${yName} < 0.5 → false (0)`) : { bg: '', fg: '' };
+    const R = shade ? regionsY(P, [0, 1], 0.5, w, `${yName} ≥ 0.5 → true (1)`, `${yName} < 0.5 → false (0)`, P.sy(sigmoid(w * x + b))) : { bg: '', fg: '' };
     let s = P.s + R.bg;
-    s += `<line class="faint" x1="${M.l}" x2="${W - M.r}" y1="${P.sy(0.5)}" y2="${P.sy(0.5)}"/>`;
-    if (shade) s += boundary1D(P, xd, w, b, boundaryLbl || `${yName} = 0.5 at ${xName} = ${plain(-b / w)}`);
+    if (!shade) s += `<line class="faint" x1="${M.l}" x2="${W - M.r}" y1="${P.sy(0.5)}" y2="${P.sy(0.5)}"/>`;
     s += `<path class="curve" ${P.clip} d="${pathOf(v => sigmoid(w * v + b), xd[0], xd[1], P.sx, P.sy)}"/>`;
     s += R.fg;
     s += samplePoint(P, xd, [0, 1], x, sigmoid(w * x + b), xName, yName);
@@ -1256,7 +1244,7 @@
       : linearChart('na', { w: state.w, b: state.b, x: state.x, xd: [state.xmin, state.xmax], zd, shade });
     const rightInner = act3d
       ? surface3D({ ...common, id: 'nb', kind: 'logistic', zd: [0, 1], zTitle: 'a', valName: 'a' })
-      : logisticChart('nb', { w: 1, b: 0, x: z, xd: zd, shade, xName: 'z', yName: 'a', yTitle: 'a = σ(z)', boundaryLbl: 'z = 0' });
+      : logisticChart('nb', { w: 1, b: 0, x: z, xd: zd, shade, xName: 'z', yName: 'a', yTitle: 'a = σ(z)' });
     const leftTitle = two ? 'Σ · linear function: z = w₁x₁ + w₂x₂ + b (a plane)' : 'Σ · linear function: z = w·x + b';
     const rightTitle = act3d ? 'σ · activation: a = σ(z) seen over (x₁, x₂)' : 'σ · activation function: a = σ(z)';
 
