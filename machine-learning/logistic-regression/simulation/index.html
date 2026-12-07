@@ -273,6 +273,13 @@
     svg.chart .floor { fill: var(--grid); stroke: var(--line); stroke-width: 1; }
     svg.chart .floor-line { stroke: var(--line); stroke-width: .8; }
     [data-rot] { cursor: grab; touch-action: none; }
+    [data-probe] { cursor: crosshair; }
+
+    /* pointer probe (tab 2): one value followed through the three charts */
+    svg.chart .probe { fill: var(--tangent); stroke: var(--panel); stroke-width: 2; }
+    svg.chart .probe-guide { stroke: var(--tangent); stroke-width: 1.5; stroke-dasharray: 2 3; }
+    svg.chart .probe-line { stroke: var(--tangent); stroke-width: 3.5; stroke-linecap: round; }
+    svg.chart .lbl-probe { fill: var(--tangent); font-weight: 600; }
     [data-rot]:active { cursor: grabbing; }
 
     /* neural unit diagram */
@@ -291,6 +298,9 @@
     svg.composite .connector { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 7 5; }
     svg.composite .connector-end { fill: var(--accent); }
     svg.composite .connector-lbl { font-size: 14px; font-weight: 600; fill: var(--accent); }
+    svg.composite .flow { stroke: var(--accent); stroke-width: 2.5; }
+    svg.composite .flow-sym { font-size: 26px; font-style: italic; font-family: "Times New Roman", Times, serif; fill: var(--accent); }
+    svg.composite .flow-val { font-size: 14px; font-weight: 600; fill: var(--accent); }
 
     .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .8rem; color: var(--muted); margin-top: 6px; }
     .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
@@ -306,7 +316,8 @@
     .note b.down { color: var(--down); }
     .note b.next { color: var(--next); }
     .eq-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-    @media (max-width: 900px) { .eq-grid { grid-template-columns: 1fr; } }
+    .eq-grid.eq-grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    @media (max-width: 900px) { .eq-grid, .eq-grid.eq-grid3 { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -315,8 +326,9 @@
 
   <nav class="tabs" role="tablist" aria-label="Simulation views">
     <button class="tab" role="tab" id="tab-linear" data-tab="linear" aria-controls="panel-linear">1 · From linear to logistic</button>
-    <button class="tab" role="tab" id="tab-loss" data-tab="loss" aria-controls="panel-loss">2 · Loss and gradient</button>
-    <button class="tab" role="tab" id="tab-neuron" data-tab="neuron" aria-controls="panel-neuron">3 · Neural unit</button>
+    <button class="tab" role="tab" id="tab-compose" data-tab="compose" aria-controls="panel-compose">2 · Linear and activation</button>
+    <button class="tab" role="tab" id="tab-loss" data-tab="loss" aria-controls="panel-loss">3 · Loss and gradient</button>
+    <button class="tab" role="tab" id="tab-neuron" data-tab="neuron" aria-controls="panel-neuron">4 · Neural unit</button>
   </nav>
 
   <!-- =====================================================================
@@ -424,7 +436,89 @@
   </div>
 
   <!-- =====================================================================
-       TAB 2 · loss and gradient (original simulation)
+       TAB 2 · linear function and activation function, composed
+       ===================================================================== -->
+  <div class="tab-panel" id="panel-compose" role="tabpanel" aria-labelledby="tab-compose" hidden>
+    <p class="subtitle">A logistic regression chains two functions: (a) a linear function turns the input into a score <i>z</i>, and (b) the logistic (sigmoid) function turns <i>z</i> into the probability ŷ. Chaining them gives (c), the logistic regression from the input straight to ŷ. The vertical axis of (a) and the horizontal axis of (b) are the same <i>z</i>; (c) shares its horizontal axis with (a) and its vertical axis with (b). Hover a 2D chart to follow one value through the three charts; with one input, click to move the sample there.</p>
+
+    <section class="panel">
+      <div class="controls">
+        <div class="control">
+          <label>Inputs</label>
+          <div class="seg" role="group" aria-label="Number of inputs">
+            <button data-inputs="1">One input</button>
+            <button data-inputs="2">Two inputs</button>
+          </div>
+        </div>
+      </div>
+      <div class="controls" data-show-inputs="1" style="margin-top:14px">
+        <div data-sliders="w b x" data-prefix="cmp"></div>
+        <div class="control">
+          <label>Range of x</label>
+          <div class="pair">
+            <input type="number" id="cmp-xmin" data-key="xmin" step="1" aria-label="minimum x"> to
+            <input type="number" id="cmp-xmax" data-key="xmax" step="1" aria-label="maximum x">
+          </div>
+        </div>
+      </div>
+      <div class="controls" data-show-inputs="2" style="margin-top:14px">
+        <div data-sliders="w1 w2 b2 x1 x2" data-prefix="cmp"></div>
+        <div class="control">
+          <label for="cmp-xspan">Range of x₁, x₂ ±</label>
+          <input type="number" id="cmp-xspan" data-key="xspan" step="1" min="1">
+        </div>
+      </div>
+      <div class="controls" style="margin-top:14px">
+        <div class="control">
+          <label for="cmp-zspan">Range of z ± <span>charts a and b</span></label>
+          <input type="number" id="cmp-zspan" data-key="zspan" step="1" min="1">
+        </div>
+        <div class="control">
+          <label>Decision regions</label>
+          <div class="check"><input type="checkbox" id="cmp-shade" data-key="shade"><label for="cmp-shade">Shade predicted true / false</label></div>
+        </div>
+        <div class="control buttons">
+          <button class="secondary" data-reset-view="cmp" data-show-inputs="2">Reset view</button>
+          <button class="secondary" data-reset="w b x xmin xmax w1 w2 b2 x1 x2 xspan zspan">Reset</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <svg class="chart composite" id="compose-svg" viewBox="0 0 1240 800" role="img" aria-label="Linear function, logistic function and their composition, the logistic regression"></svg>
+      <div class="legend">
+        <span><i style="background:var(--curve)"></i>function of the chart</span>
+        <span><i class="dot" style="background:var(--point)"></i>current sample</span>
+        <span><i class="dot" style="background:var(--tangent)"></i>pointer probe <span data-show-inputs="1">(hover a chart)</span><span data-show-inputs="2">(hover chart b: level line on a and c)</span></span>
+        <span class="shade-only"><i class="box" style="background:var(--pos)"></i>predicted true</span>
+        <span class="shade-only"><i class="box" style="background:var(--neg)"></i>predicted false</span>
+        <span class="shade-only"><i class="dash"></i>decision boundary</span>
+        <span data-show-inputs="2">3D charts: drag to rotate · double-click to reset</span>
+      </div>
+      <p class="note" id="cmp-probe-note">&nbsp;</p>
+    </section>
+
+    <section class="panel eq-grid eq-grid3">
+      <div>
+        <h3>a · linear function</h3>
+        <div class="eq" id="eq-k-lin"></div>
+        <div class="eq" id="eq-k-lin-sample"></div>
+      </div>
+      <div>
+        <h3>b · logistic function</h3>
+        <div class="eq" id="eq-k-act"></div>
+        <div class="eq" id="eq-k-act-sample"></div>
+      </div>
+      <div>
+        <h3>c · logistic regression = b after a</h3>
+        <div class="eq" id="eq-k-full"></div>
+        <div class="eq" id="eq-k-full-sample"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- =====================================================================
+       TAB 3 · loss and gradient (original simulation)
        ===================================================================== -->
   <div class="tab-panel" id="panel-loss" role="tabpanel" aria-labelledby="tab-loss" hidden>
     <p class="subtitle">How the weight <i>w</i> of a logistic regression changes the prediction ŷ, the cross-entropy loss, its derivative, and one gradient-descent step.</p>
@@ -573,7 +667,7 @@
   </div>
 
   <!-- =====================================================================
-       TAB 3 · the neural unit
+       TAB 4 · the neural unit
        ===================================================================== -->
   <div class="tab-panel" id="panel-neuron" role="tabpanel" aria-labelledby="tab-neuron" hidden>
     <p class="subtitle">A neural unit is a logistic regression: its body holds a linear function Σ, which computes <i>z</i> from the inputs, the weights and the bias, and an activation function σ, which turns <i>z</i> into the output <i>a</i> = ŷ. Each part is connected to the chart of what it computes.</p>
@@ -588,18 +682,11 @@
           </div>
         </div>
       </div>
-      <div class="controls" id="neu-one" style="margin-top:14px">
+      <div class="controls" id="neu-one" data-show-inputs="1" style="margin-top:14px">
         <div data-sliders="w b x" data-prefix="neu"></div>
       </div>
-      <div class="controls" id="neu-two" style="margin-top:14px" hidden>
+      <div class="controls" id="neu-two" data-show-inputs="2" style="margin-top:14px">
         <div data-sliders="w1 w2 b2 x1 x2" data-prefix="neu"></div>
-        <div class="control">
-          <label for="neu-act">Activation chart</label>
-          <select id="neu-act" class="wide" data-key="act" data-kind="text">
-            <option value="3d">a = σ(z) over (x₁, x₂), 3D</option>
-            <option value="2d">a = σ(z) over z, 2D</option>
-          </select>
-        </div>
       </div>
       <div class="controls" style="margin-top:14px">
         <div class="control">
@@ -611,8 +698,8 @@
           <div class="check"><input type="checkbox" id="neu-shade" data-key="shade"><label for="neu-shade">Shade predicted true / false</label></div>
         </div>
         <div class="control buttons">
-          <button class="secondary" data-reset-view="neu" id="neu-reset-view">Reset view</button>
-          <button class="secondary" data-reset="w b x w1 w2 b2 x1 x2 zspan act">Reset</button>
+          <button class="secondary" data-reset-view="neu" data-show-inputs="2">Reset view</button>
+          <button class="secondary" data-reset="w b x w1 w2 b2 x1 x2 zspan">Reset</button>
         </div>
       </div>
     </section>
@@ -625,7 +712,7 @@
         <span class="shade-only"><i class="box" style="background:var(--pos)"></i>predicted true</span>
         <span class="shade-only"><i class="box" style="background:var(--neg)"></i>predicted false</span>
         <span class="shade-only"><i class="dash"></i>decision boundary</span>
-        <span id="neu-rot-hint">3D charts: drag to rotate · double-click to reset</span>
+        <span data-show-inputs="2">3D chart: drag to rotate · double-click to reset</span>
       </div>
     </section>
 
@@ -646,20 +733,23 @@
 
 <script>
   // ------------------------------------------------------------------
-  // State (shared by the three tabs: the same model seen in three ways)
+  // State (shared by all tabs: the same model seen in four ways)
   // ------------------------------------------------------------------
   const DEFAULTS = {
-    // one input (tabs 1, 2, 3.a)
+    // one input (tabs 1, 2, 3, 4)
     w: 1, b: 0, x: 1.5, xmin: -6, xmax: 6,
-    // loss and gradient (tab 2)
+    // loss and gradient (tab 3)
     eta: 0.5, y: 1, wspan: 5, follow: true,
-    // two inputs (tabs 1, 3.b)
+    // two inputs (tabs 1, 2, 4)
     w1: 1, w2: -0.6, b2: 0.5, x1: 1.5, x2: 1, xspan: 5,
-    // display
-    shade: true, zspan: 8, inputs: 1, act: '3d',
+    // display: decision regions, range of z, one or two inputs (tabs 2 and 4)
+    shade: true, zspan: 8, inputs: 1,
   };
   const state = { ...DEFAULTS };
   let wCenter = state.w;
+  // z value under the pointer in tab 2 (null when the pointer is away);
+  // transient, so it is not part of the state the controls edit
+  let probeZ = null;
   let activeTab = 'linear';
 
   const $ = id => document.getElementById(id);
@@ -816,6 +906,16 @@
     return s;
   }
 
+  // pointer probe: a second, violet point with guides to both axes
+  function probePoint(P, xd, yd, x, y) {
+    if (x === null || x === undefined || x < xd[0] || x > xd[1] || y < yd[0] || y > yd[1]) return '';
+    const px = P.sx(x), py = P.sy(y), right = px < W - 160;
+    return `<line class="probe-guide" x1="${px}" x2="${px}" y1="${H - M.b}" y2="${py}"/>` +
+      `<line class="probe-guide" x1="${M.l}" x2="${px}" y1="${py}" y2="${py}"/>` +
+      `<circle class="probe" cx="${px}" cy="${py}" r="5.5"/>` +
+      `<text class="lbl-probe halo" x="${px + (right ? 9 : -9)}" y="${py - 9}" text-anchor="${right ? 'start' : 'end'}">(${plain(x)}, ${plain(y)})</text>`;
+  }
+
   // z = w v + b over v ∈ xd  (linear regression, one input)
   function linearChart(id, o) {
     const { w, b, x, xd, zd, shade, xName = 'x' } = o;
@@ -826,6 +926,7 @@
     s += `<path class="curve" ${P.clip} d="${pathOf(v => w * v + b, xd[0], xd[1], P.sx, P.sy, 2)}"/>`;
     s += R.fg;
     s += samplePoint(P, xd, zd, x, w * x + b, xName, 'z');
+    if (o.probe != null) s += probePoint(P, xd, zd, o.probe, w * o.probe + b);
     return s;
   }
 
@@ -839,6 +940,7 @@
     s += `<path class="curve" ${P.clip} d="${pathOf(v => sigmoid(w * v + b), xd[0], xd[1], P.sx, P.sy)}"/>`;
     s += R.fg;
     s += samplePoint(P, xd, [0, 1], x, sigmoid(w * x + b), xName, yName);
+    if (o.probe != null) s += probePoint(P, xd, [0, 1], o.probe, sigmoid(w * o.probe + b));
     return s;
   }
 
@@ -847,7 +949,7 @@
   // ------------------------------------------------------------------
   const W3 = 640, H3 = 480;
   const VIEW0 = { az: 0.6, el: 0.55 };
-  const views = { lin: { ...VIEW0 }, neu: { ...VIEW0 } };
+  const views = { lin: { ...VIEW0 }, cmp: { ...VIEW0 }, neu: { ...VIEW0 } };
 
   // theme colors as RGB, read from the CSS variables at each render
   let theme = {};
@@ -1011,6 +1113,20 @@
     const right = sp[0] < W3 - 170;
     s += `<text class="lbl-point halo" x="${sp[0] + (right ? 10 : -10)}" y="${sp[1] - 8}" text-anchor="${right ? 'start' : 'end'}">${valName} = ${plain(zs)}${inside ? '' : ' (off chart)'}</text>`;
     s += `<text class="lbl-point halo" x="${fp[0] + (right ? 8 : -8)}" y="${fp[1] + 16}" text-anchor="${right ? 'start' : 'end'}">(${plain(x1)}, ${plain(x2)})</text>`;
+
+    // level line of the probe: every (x1, x2) with z = level, drawn at its
+    // height on the surface and as a shadow on the floor
+    if (o.level != null) {
+      const hgt = kind === 'linear' ? o.level : sigmoid(o.level);
+      const c = clipHalf(sq, w1, w2, b - o.level).filter(q => q[2]);
+      if (c.length === 2 && hgt >= zd[0] && hgt <= zd[1]) {
+        const A = proj(c[0][0], c[0][1], hgt), B = proj(c[1][0], c[1][1], hgt);
+        s += seg(proj(c[0][0], c[0][1], z0), proj(c[1][0], c[1][1], z0), 'probe-guide');
+        s += seg(A, B, 'probe-line');
+        const E = A[1] < B[1] ? A : B;                      // label at the upper end
+        s += `<text class="lbl-probe halo" x="${E[0]}" y="${E[1] - 10}" text-anchor="middle">${valName} = ${plain(hgt)}</text>`;
+      }
+    }
     return s;
   }
 
@@ -1218,7 +1334,101 @@
   }
 
   // ------------------------------------------------------------------
-  // TAB 3 · neural unit: the diagram plus the two charts it connects to
+  // Titled chart frame inside a composite SVG (tabs 2 and 4): the chart is a
+  // nested <svg> with its own viewBox, so the 2D and 3D chart builders are
+  // reused unchanged. attrs: extra attributes (data-rot, data-probe).
+  // ------------------------------------------------------------------
+  function chartFrame(x, y, cw, h, vbH, title, inner, attrs = '') {
+    return `<rect class="frame" x="${x}" y="${y}" width="${cw + 10}" height="${h + 44}" rx="10"/>` +
+      `<text class="frame-title" x="${x + 14}" y="${y + 24}">${title}</text>` +
+      `<svg x="${x + 5}" y="${y + 36}" width="${cw}" height="${h}" viewBox="0 0 640 ${vbH}" ${attrs}>${inner}</svg>`;
+  }
+
+  // ------------------------------------------------------------------
+  // TAB 2 · (a) linear function, (b) logistic function, (c) their composition
+  // ------------------------------------------------------------------
+  function renderCompose() {
+    const two = state.inputs === 2;
+    const { w, b, x, zspan, shade } = state;
+    const zd = [-zspan, zspan], xd = [state.xmin, state.xmax];
+    const z = two ? state.w1 * state.x1 + state.w2 * state.x2 + state.b2 : w * x + b;
+    const yh = sigmoid(z);
+    // the probe is a z value; with one input it maps back to x = (z − b) / w
+    const pz = probeZ;
+    const px = !two && pz !== null && Math.abs(w) > 1e-12 ? (pz - b) / w : null;
+
+    const cw = 560, h2 = cw * 360 / 640, h3 = cw * 480 / 640;
+    const hA = two ? h3 : h2, hB = h2, hC = two ? h3 : h2;
+    const common = { w1: state.w1, w2: state.w2, b: state.b2, x1: state.x1, x2: state.x2, span: state.xspan, view: views.cmp, shade, level: pz };
+    const inA = two
+      ? surface3D({ ...common, id: 'ka', kind: 'linear', zd, zTitle: 'z', valName: 'z' })
+      : linearChart('ka', { w, b, x, xd, zd, shade, probe: px });
+    const inB = logisticChart('kb', { w: 1, b: 0, x: z, xd: zd, shade, xName: 'z', yName: 'ŷ', yTitle: 'ŷ = σ(z)', probe: pz });
+    const inC = two
+      ? surface3D({ ...common, id: 'kc', kind: 'logistic', zd: [0, 1], zTitle: 'ŷ', valName: 'ŷ' })
+      : logisticChart('kc', { w, b, x, xd, shade, yTitle: 'ŷ = σ(wx + b)', probe: px });
+    const lin = two ? 'w₁x₁ + w₂x₂ + b' : 'w·x + b';
+
+    // layout: a (left) and b (right) on top, c centered below them
+    const Ax = 10, Ay = 4, Bx = 670, By = Ay + (hA - hB) / 2, Cx = 335;
+    const topH = Ay + hA + 44, Cy = topH + 70;
+    const total = Cy + hC + 52;
+    $('compose-svg').setAttribute('viewBox', `0 0 1240 ${total}`);
+
+    let s = `<defs><marker id="k-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker></defs>`;
+    s += chartFrame(Ax, Ay, cw, hA, two ? 480 : 360, `a · linear function: z = ${lin}`, inA, two ? 'data-rot="cmp"' : 'data-probe="x"');
+    s += chartFrame(Bx, By, cw, hB, 360, 'b · logistic function: ŷ = σ(z)', inB, 'data-probe="z"');
+    s += chartFrame(Cx, Cy, cw, hC, two ? 480 : 360, `c · logistic regression: ŷ = σ(${lin})`, inC, two ? 'data-rot="cmp"' : 'data-probe="x"');
+
+    // z flows from a to b
+    const fy = By + (hB + 44) / 2;
+    s += `<line class="flow" x1="${Ax + cw + 14}" y1="${fy}" x2="${Bx - 4}" y2="${fy}" marker-end="url(#k-arr)"/>`;
+    s += `<text class="flow-sym" x="${(Ax + cw + 10 + Bx) / 2}" y="${fy - 12}" text-anchor="middle">z</text>`;
+    s += `<text class="flow-val" x="${(Ax + cw + 10 + Bx) / 2}" y="${fy + 24}" text-anchor="middle">${plain(z)}</text>`;
+
+    // c shares its input with a and its output with b
+    const cMid = Cy + (hC + 44) / 2, aBot = Ay + hA + 44, bBot = By + hB + 44;
+    const aC = Ax + (cw + 10) / 2, bC = Bx + (cw + 10) / 2;
+    s += `<path class="connector" d="M${aC},${aBot} V${cMid} H${Cx}"/>`;
+    s += `<path class="connector" d="M${bC},${bBot} V${cMid} H${Cx + cw + 10}"/>`;
+    for (const [cx, cy] of [[aC, aBot], [Cx, cMid], [bC, bBot], [Cx + cw + 10, cMid]]) {
+      s += `<circle class="connector-end" cx="${cx}" cy="${cy}" r="4"/>`;
+    }
+    s += `<text class="connector-lbl" x="${(Ax + aC) / 2 + 10}" y="${cMid - 30}" text-anchor="middle">same input${two ? 's x₁, x₂' : ' x'}</text>`;
+    s += `<text class="connector-lbl" x="${(Ax + aC) / 2 + 10}" y="${cMid - 12}" text-anchor="middle">as chart a</text>`;
+    s += `<text class="connector-lbl" x="${(bC + 1230) / 2 - 10}" y="${cMid - 30}" text-anchor="middle">same output ŷ</text>`;
+    s += `<text class="connector-lbl" x="${(bC + 1230) / 2 - 10}" y="${cMid - 12}" text-anchor="middle">as chart b</text>`;
+    $('compose-svg').innerHTML = s;
+
+    // probe readout
+    let note = '&nbsp;';
+    if (pz !== null) {
+      note = `Probe: z = ${plain(pz)} → ŷ = σ(z) = ${plain(sigmoid(pz))}`;
+      if (two) note += ' — the violet lines on charts a and c join every (x₁, x₂) that gives this z';
+      else if (px !== null) note += `, reached at x = (z − b) / w = ${plain(px)}`;
+      else note += ' (w = 0: z does not depend on x)';
+    }
+    $('cmp-probe-note').innerHTML = note;
+
+    // equations
+    if (two) {
+      const { w1, w2, b2, x1, x2 } = state;
+      setTex('eq-k-lin', String.raw`z = w_1\,x_1 + w_2\,x_2 + b`);
+      setTex('eq-k-lin-sample', String.raw`z = ${p(w1)} \cdot ${p(x1)} + ${p(w2)} \cdot ${p(x2)} ${signed(b2)} = \mathbf{${fmt(z)}}`);
+      setTex('eq-k-full', String.raw`\hat{y} = \sigma(w_1\,x_1 + w_2\,x_2 + b)`);
+      setTex('eq-k-full-sample', String.raw`\hat{y} = \sigma(${fmt(z)}) = \mathbf{${fmt(yh)}} \;\Rightarrow\; \text{class } ${cls(yh)}`);
+    } else {
+      setTex('eq-k-lin', String.raw`z = w\,x + b`);
+      setTex('eq-k-lin-sample', String.raw`z = ${p(w)} \cdot ${p(x)} ${signed(b)} = \mathbf{${fmt(z)}}`);
+      setTex('eq-k-full', String.raw`\hat{y} = \sigma(w\,x + b)`);
+      setTex('eq-k-full-sample', String.raw`\hat{y} = \sigma(${p(w)} \cdot ${p(x)} ${signed(b)}) = \sigma(${fmt(z)}) = \mathbf{${fmt(yh)}}`);
+    }
+    setTex('eq-k-act', String.raw`\hat{y} = \sigma(z) = \frac{1}{1 + e^{-z}}`);
+    setTex('eq-k-act-sample', String.raw`\hat{y} = \frac{1}{1 + e^{${fmt(-z)}}} = \mathbf{${fmt(yh)}}`);
+  }
+
+  // ------------------------------------------------------------------
+  // TAB 4 · neural unit: the diagram plus the two charts it connects to
   // ------------------------------------------------------------------
   function arrowDefs() {
     return `<defs>
@@ -1233,29 +1443,21 @@
     const zd = [-zspan, zspan];
     const z = two ? state.w1 * state.x1 + state.w2 * state.x2 + state.b2 : state.w * state.x + state.b;
     const a = sigmoid(z);
-    const act3d = two && state.act === '3d';
 
     // ---- the two charts, each inside a titled frame ----
+    // Σ: z over the inputs (a line, or a plane with two inputs);
+    // σ: always a over z, since the activation only ever receives z
     const cw = 590;
-    const hL = cw * (two ? 480 : 360) / 640, hR = cw * (act3d ? 480 : 360) / 640;
-    const common = { w1: state.w1, w2: state.w2, b: state.b2, x1: state.x1, x2: state.x2, span: state.xspan, view: views.neu, shade };
+    const hL = cw * (two ? 480 : 360) / 640, hR = cw * 360 / 640;
     const leftInner = two
-      ? surface3D({ ...common, id: 'na', kind: 'linear', zd, zTitle: 'z', valName: 'z' })
+      ? surface3D({ w1: state.w1, w2: state.w2, b: state.b2, x1: state.x1, x2: state.x2, span: state.xspan, view: views.neu, shade, id: 'na', kind: 'linear', zd, zTitle: 'z', valName: 'z' })
       : linearChart('na', { w: state.w, b: state.b, x: state.x, xd: [state.xmin, state.xmax], zd, shade });
-    const rightInner = act3d
-      ? surface3D({ ...common, id: 'nb', kind: 'logistic', zd: [0, 1], zTitle: 'a', valName: 'a' })
-      : logisticChart('nb', { w: 1, b: 0, x: z, xd: zd, shade, xName: 'z', yName: 'a', yTitle: 'a = σ(z)' });
+    const rightInner = logisticChart('nb', { w: 1, b: 0, x: z, xd: zd, shade, xName: 'z', yName: 'a', yTitle: 'a = σ(z)' });
     const leftTitle = two ? 'Σ · linear function: z = w₁x₁ + w₂x₂ + b (a plane)' : 'Σ · linear function: z = w·x + b';
-    const rightTitle = act3d ? 'σ · activation: a = σ(z) seen over (x₁, x₂)' : 'σ · activation function: a = σ(z)';
-
-    const frame = (x, h, title, inner, vbH, rot) =>
-      `<rect class="frame" x="${x}" y="4" width="${cw + 10}" height="${h + 44}" rx="10"/>` +
-      `<text class="frame-title" x="${x + 14}" y="28">${title}</text>` +
-      `<svg x="${x + 5}" y="40" width="${cw}" height="${h}" viewBox="0 0 640 ${vbH}"${rot ? ' data-rot="neu"' : ''}>${inner}</svg>`;
 
     let s = arrowDefs();
-    s += frame(10, hL, leftTitle, leftInner, two ? 480 : 360, two);
-    s += frame(630, hR, rightTitle, rightInner, act3d ? 480 : 360, act3d);
+    s += chartFrame(10, 4, cw, hL, two ? 480 : 360, leftTitle, leftInner, two ? 'data-rot="neu"' : '');
+    s += chartFrame(630, 4, cw, hR, 360, 'σ · activation function: a = σ(z)', rightInner);
 
     // ---- the neural unit ----
     const topH = Math.max(hL, hR) + 48;
@@ -1340,6 +1542,7 @@
     readTheme();
     document.body.classList.toggle('no-shade', !state.shade);
     if (activeTab === 'linear') renderLinear();
+    else if (activeTab === 'compose') renderCompose();
     else if (activeTab === 'loss') renderLoss();
     else renderNeuron();
   }
@@ -1353,7 +1556,7 @@
   // ------------------------------------------------------------------
   // Controls
   // ------------------------------------------------------------------
-  // slider + number pairs generated from this table (tabs 1 and 3)
+  // slider + number pairs generated from this table (tabs 1, 2 and 4)
   const SLIDERS = {
     w:  ['Weight w', 'coefficient', -10, 10],
     b:  ['Bias b', 'intercept', -10, 10],
@@ -1397,11 +1600,10 @@
     for (const btn of document.querySelectorAll('[data-inputs]')) {
       btn.setAttribute('aria-pressed', String(+btn.dataset.inputs === state.inputs));
     }
-    $('neu-one').hidden = state.inputs !== 1;
-    $('neu-two').hidden = state.inputs !== 2;
-    const has3d = state.inputs === 2;
-    $('neu-reset-view').hidden = !has3d;
-    $('neu-rot-hint').hidden = !has3d;
+    // controls, buttons and hints that only apply to one or two inputs
+    for (const el of document.querySelectorAll('[data-show-inputs]')) {
+      el.hidden = +el.dataset.showInputs !== state.inputs;
+    }
   }
 
   for (const el of document.querySelectorAll('[data-key]')) {
@@ -1494,9 +1696,44 @@
   }
 
   // ------------------------------------------------------------------
-  // Tabs (the active one is kept in the URL hash: #linear, #loss, #neuron)
+  // Pointer probe (tab 2): hovering a 2D chart marked data-probe="x" or
+  // data-probe="z" sets probeZ, drawn in all three charts; with one input,
+  // a click moves the sample there
   // ------------------------------------------------------------------
-  const TABS = ['linear', 'loss', 'neuron'];
+  function probeAt(e) {
+    const t = e.target.closest && e.target.closest('[data-probe]');
+    const m = t && t.getScreenCTM();
+    if (!m) return null;
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());   // to the chart's viewBox
+    if (pt.x < M.l || pt.x > W - M.r || pt.y < M.t || pt.y > H - M.b) return null;
+    const kind = t.dataset.probe;
+    const d = kind === 'z' ? [-state.zspan, state.zspan] : [state.xmin, state.xmax];
+    return { kind, v: d[0] + (pt.x - M.l) / (W - M.l - M.r) * (d[1] - d[0]) };
+  }
+  const composeSvg = $('compose-svg');
+  composeSvg.addEventListener('pointermove', e => {
+    if (drag) return;
+    const pr = probeAt(e);
+    const z = pr ? (pr.kind === 'z' ? pr.v : state.w * pr.v + state.b) : null;
+    if (z !== probeZ) { probeZ = z; update(); }
+  });
+  composeSvg.addEventListener('pointerleave', () => {
+    if (probeZ !== null) { probeZ = null; update(); }
+  });
+  composeSvg.addEventListener('click', e => {
+    const pr = probeAt(e);
+    if (!pr || state.inputs !== 1) return;
+    const x = pr.kind === 'x' ? pr.v : Math.abs(state.w) > 1e-12 ? (pr.v - state.b) / state.w : null;
+    if (x === null) return;
+    state.x = Number(clampTo(x, state.xmin, state.xmax).toFixed(2));
+    syncInputs();
+    update();
+  });
+
+  // ------------------------------------------------------------------
+  // Tabs (the active one is kept in the URL hash: #linear, #compose, #loss, #neuron)
+  // ------------------------------------------------------------------
+  const TABS = ['linear', 'compose', 'loss', 'neuron'];
   function showTab(name, focus = false) {
     if (!TABS.includes(name)) name = 'linear';
     activeTab = name;
