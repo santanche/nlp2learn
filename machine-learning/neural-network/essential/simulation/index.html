@@ -467,13 +467,22 @@
   // Scatter plot
   // ------------------------------------------------------------------
   function renderScatter() {
-    const W = 640, H = 400, M = { l: 56, r: 18, t: 16, b: 46 };
-    const curves = [f];
-    if (state.showPaths) curves.push(x => forward(x).o1, x => forward(x).o2);
-    let lo = 0, hi = 1;
-    for (const c of curves) for (let i = 0; i <= 100; i++) { const v = c(i / 100); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    const W = 640, H0 = 400, M = { l: 56, r: 18, t: 16, b: 46 };
+    // y range of a set of curves, always including [0, 1]
+    const range = curves => {
+      let lo = 0, hi = 1;
+      for (const c of curves) for (let i = 0; i <= 100; i++) { const v = c(i / 100); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      return [lo, hi];
+    };
+    const [lo0, hi0] = range([f]);
+    const [lo, hi] = state.showPaths ? range([f, x => forward(x).o1, x => forward(x).o2]) : [lo0, hi0];
     const pad = (hi - lo) * 0.06;
     const yd = [lo - pad, hi + pad];
+    // keep the vertical scale (pixels per unit of y) of the plain chart: when the
+    // path curves widen the y range, the chart grows taller instead of flattening
+    const yScale = (hi - lo) / (hi0 - lo0);
+    const H = Math.round(M.t + M.b + (H0 - M.t - M.b) * yScale);
+    $('chart-scatter').setAttribute('viewBox', `0 0 ${W} ${H}`);
     const sx = v => M.l + v * (W - M.l - M.r);
     const sy = v => H - M.b - (v - yd[0]) / (yd[1] - yd[0]) * (H - M.t - M.b);
 
@@ -483,7 +492,7 @@
       s += `<text x="${sx(t)}" y="${H - M.b + 16}" text-anchor="middle">${plain(t)}</text>`;
       s += `<text x="${sx(t)}" y="${H - M.b + 29}" text-anchor="middle" font-size="10">${(T_MIN + t * T_SPAN).toFixed(1)}°</text>`;
     }
-    for (const t of ticks(yd[0], yd[1], 6)) {
+    for (const t of ticks(yd[0], yd[1], Math.round(6 * yScale))) {
       s += `<line class="gridline" x1="${M.l}" x2="${W - M.r}" y1="${sy(t)}" y2="${sy(t)}"/>`;
       s += `<text x="${M.l - 8}" y="${sy(t) + 4}" text-anchor="end">${plain(t)}</text>`;
     }
