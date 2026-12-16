@@ -114,12 +114,28 @@ either slice. The **dashed curve** is the same slice after the step, with the
 other parameter updated, and the new point is on it. After **Take gradient
 step** the dashed curve becomes the solid one.
 
+**Show the 3D loss surface (w, b, L)**, a checkbox in section 3 (off by
+default), adds L_CE(w, b) as a 3D surface next to the two loss charts:
+
+* the two blue curves on the surface are the charts over w and over b: its cuts
+  through the current point, each labelled with the parameter it fixes;
+* thin **level lines** join the (w, b) with the same loss. With one sample they
+  are parallel straight lines, w·x + b = constant;
+* the gradient step is a dashed path on the surface from the current point to
+  the new one. In the (w, b) plane it is perpendicular to the level lines;
+* the axes cover the same ranges of w and b as the 2D charts. The vertical
+  scale is its own, because the corners of the surface are higher than the cuts;
+* drag rotates it. Until it is dragged, the view is chosen so that the surface
+  rises away from the viewer (it turns when y or the sign of x changes).
+  **Reset view** or a double-click returns to that.
+
 With x = 0 the w charts are flat and only the bias learns. The step never
 overshoots here: the loss of a single sample only falls as z moves toward the
 side of its label, however large η is.
 
 Controls: w, b, x, range of x, learning rate η, true label y, range of w and b
-(charts 2–3) with *Center on current w and b*, shading (chart 1), layout, and
+(charts 2–3) with *Center on current w and b*, shading (chart 1), layout, the
+3D loss surface (chart 3), and
 **Take gradient step**, which applies one step to both w and b.
 
 *Layout* chooses between "each chart with its equations" (rows) and "charts
@@ -183,7 +199,7 @@ in tab 3.
 * **Drag** to rotate (horizontal = azimuth, vertical = elevation, clamped to
   0.05–1.35 rad). **Double-click** or **Reset view** restores the default view.
 * The two 3D charts of a tab rotate together (one view per tab: `lin`, `cmp`,
-  `neu`).
+  `neu`, and `loss` for the loss surface of tab 3).
 * The sample is drawn on the surface with a drop line to the floor, and its
   (x₁, x₂) is projected onto both floor axes.
 * For the plane, values beyond ± *Range of z* are cut off. A sample whose z is
@@ -233,7 +249,7 @@ the result, and the predicted class is stated where relevant.
 ```js
 const DEFAULTS = {
   w: 1, b: 0, x: 1.5, xmin: -6, xmax: 6,             // one-input model
-  eta: 0.5, y: 1, wspan: 5, follow: true,            // loss and gradient
+  eta: 0.5, y: 1, wspan: 5, follow: true, loss3d: false, // loss and gradient
   w1: 1, w2: -0.6, b2: 0.5, x1: 1.5, x2: 1, xspan: 5, // two-input model
   shade: true, zspan: 8, inputs: 1,                  // display
 };
@@ -246,6 +262,7 @@ const state = { ...DEFAULTS };
 | `xmin`, `xmax` | horizontal range of the one-input charts | 1, 2, 3, 4 |
 | `eta`, `y` | learning rate, true label of the sample | 3 |
 | `wspan`, `follow` | half-width of the w and b axes, center them on the current w and b | 3 |
+| `loss3d` | show the 3D loss surface | 3 |
 | `w1`, `w2`, `b2`, `x1`, `x2` | two-input weights, bias, sample | 1, 2, 4 |
 | `xspan` | the 3D charts cover x₁, x₂ ∈ [−xspan, xspan] | 1, 2, 4 |
 | `zspan` | z axes cover [−zspan, zspan] | 1, 2, 4 |
@@ -262,7 +279,7 @@ Transient values, not edited by controls:
 | `activeTab` | the tab being shown, `'linear'`, `'compose'`, `'loss'` or `'neuron'` |
 | `wCenter`, `bCenter` | centers of the w and b axes in tab 3 (follow `w` and `b` when `follow` is on) |
 | `probeZ` | z under the pointer in tab 2, `null` when the pointer is away |
-| `views.lin`, `views.cmp`, `views.neu` | `{az, el}` rotation of the 3D charts of tabs 1, 2 and 4 |
+| `views.lin`, `views.cmp`, `views.neu`, `views.loss` | `{az, el, auto}` rotation of the 3D charts of tabs 1, 2, 4 and 3. `auto` is true until the chart is dragged. |
 | `theme` | palette colors as RGB, read from the CSS variables at each render (§3.6) |
 
 ### 3.3 Render loop
@@ -299,6 +316,7 @@ Controls are bound by `data-` attributes rather than one listener per element:
 | `data-reset="k1 k2 …"` | button that restores those keys from `DEFAULTS` |
 | `data-inputs="1"` / `"2"` | buttons of the one/two-input switch (`aria-pressed` shows the choice) |
 | `data-show-inputs="1"` / `"2"` | element shown only for that number of inputs (controls, buttons, legend hints) |
+| `data-loss3d` | element of tab 3 shown only with the 3D loss surface |
 | `data-reset-view="lin"` | button that resets that 3D view |
 | `data-rot="lin"` | SVG that rotates that 3D view when dragged |
 | `data-probe="x"` / `"z"` | 2D chart in tab 2 whose horizontal axis is x or z, for the pointer probe |
@@ -325,9 +343,9 @@ All 2D charts use a 640 × 360 viewBox with margins `M = {l: 58, r: 22, t: 18, b
 | `probePoint(…)` | the violet probe point with its guides and coordinates |
 
 Chart id prefixes in use: `la`, `lb` (tab 1), `ka`, `kb`, `kc` (tab 2), `c1`,
-`c2w`, `c2b`, `c3w`, `c3b` (tab 3), `na`, `nb` (tab 4).
+`c2w`, `c2b`, `c3w`, `c3b`, `c3s` (tab 3), `na`, `nb` (tab 4).
 
-### 3.6 3D engine (`surface3D`)
+### 3.6 3D engine (`makeScene`, `surface3D`, `lossSurface`)
 
 A small orthographic renderer in SVG, in a 640 × 480 viewBox. It draws
 `kind: 'linear'` (the plane z = w₁x₁ + w₂x₂ + b) or `kind: 'logistic'`
@@ -359,9 +377,15 @@ A small orthographic renderer in SVG, in a 640 × 480 viewBox. It draws
    w₁x₁ + w₂x₂ + b = level, found with the same `clipHalf` trick, drawn at its
    height with a dashed shadow on the floor.
 
+`makeScene({ad, cd, zd, view, …})` does steps 1 and 2 (except the class regions)
+for any rectangle, and `cellLight()` computes the brightness of a cell. Both are
+shared with `lossSurface(id, o)`, which draws L_CE(w, b) in tab 3. It uses the
+same cells and depth sorting, a pale gray height color, level lines cut with
+`clipHalf`, and the cuts and the gradient step as overlays.
+
 Colors of the polygons are computed in JavaScript (lighting multiplies RGB),
-so `readTheme()` reads the CSS variables `--pos`, `--neg`, `--curve` and
-`--panel` as RGB at every render. These variables must stay six-digit hex.
+so `readTheme()` reads the CSS variables `--pos`, `--neg`, `--curve`, `--panel`
+and `--muted` as RGB at every render. These variables must stay six-digit hex.
 
 ### 3.7 Composite figures (tabs 2 and 4)
 
@@ -452,7 +476,7 @@ this:
   browser.
 * The painter's algorithm sorts whole polygons. With extreme weights and
   views, a steep sigmoid surface can show small ordering artifacts. Overlays
-  (sample, drop line, probe level line) are always drawn on top, even when the
+  (sample, drop line, probe level line, cuts and step on the loss surface) are always drawn on top, even when the
   surface should hide them.
 * On narrow screens the composite figures of tabs 2 and 4 scale down with the
   page, and their text gets small.

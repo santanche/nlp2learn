@@ -192,7 +192,14 @@
     .eq + .eq-grid { margin-top: 14px; }
     .charts2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 
+    /* with the 3D loss surface: the w and b charts stacked beside it */
+    .charts2.with3d > svg { grid-column: 1; }
+    .charts2.with3d > .chart3d { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+    .chart-opts { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; min-height: 36px; margin-bottom: 8px; font-size: .88rem; }
+    .chart-opts input { accent-color: var(--accent); vertical-align: middle; }
+
     @media (max-width: 900px) {
+      .charts2.with3d > .chart3d { grid-column: 1; grid-row: auto; }
       .row-grid, .pair-grid, .charts2 { grid-template-columns: 1fr; }
     }
 
@@ -245,6 +252,10 @@
       /* the w and b charts (and their equations) are stacked in the column */
       #sections.side .charts2,
       #sections.side .eq-grid { grid-template-columns: minmax(0, 1fr); }
+      #sections.side .with3d > .chart3d { grid-column: 1; grid-row: auto; }
+      /* options below the charts, so the three columns start at the same height */
+      #sections.side .chart-cell { display: flex; flex-direction: column; }
+      #sections.side .chart-opts { order: 1; margin: 8px 0 0; }
     }
 
     svg.chart { width: 100%; height: auto; display: block; }
@@ -263,6 +274,7 @@
     svg.chart .arrow-down { stroke: var(--down); stroke-width: 2.5; }
     svg.chart .step { stroke: var(--next); stroke-width: 2; stroke-dasharray: 6 4; }
     svg.chart .lbl-point { fill: var(--point); font-weight: 600; }
+    svg.chart .lbl-curve { fill: var(--curve); font-weight: 600; }
     svg.chart .lbl-up { fill: var(--up); font-weight: 600; }
     svg.chart .lbl-down { fill: var(--down); font-weight: 600; }
     svg.chart .lbl-next { fill: var(--next); font-weight: 600; }
@@ -279,6 +291,7 @@
 
     /* 3D charts */
     svg.chart .floor { fill: var(--grid); stroke: var(--line); stroke-width: 1; }
+    svg.chart .level { stroke: var(--muted); stroke-width: 1; }
     svg.chart .floor-line { stroke: var(--line); stroke-width: .8; }
     [data-rot] { cursor: grab; touch-action: none; }
     [data-probe] { cursor: crosshair; }
@@ -662,9 +675,17 @@
       <h2>3 · Cross-entropy loss, derivatives and gradient step</h2>
       <div class="row-grid duo">
         <div class="chart-cell">
-          <div class="charts2">
+          <div class="chart-opts">
+            <label><input type="checkbox" id="loss3d-chk" data-key="loss3d"> Show the 3D loss surface (w, b, L)</label>
+            <button class="secondary" data-reset-view="loss" data-loss3d hidden>Reset view</button>
+          </div>
+          <div class="charts2" id="loss-charts">
             <svg class="chart" id="chart-loss-w" viewBox="0 0 640 360" role="img" aria-label="Loss as a function of the weight, bias fixed, with tangent and descent arrows"></svg>
             <svg class="chart" id="chart-loss-b" viewBox="0 0 640 360" role="img" aria-label="Loss as a function of the bias, weight fixed, with tangent and descent arrows"></svg>
+            <div class="chart3d" data-loss3d hidden>
+              <svg class="chart" id="chart-loss-3d" data-rot="loss" viewBox="0 0 640 480" role="img" aria-label="Loss surface over the weight and the bias, with the current point and the gradient step; drag to rotate"></svg>
+              <p class="note">Drag to rotate. The two blue curves are the charts over w and over b: cuts of this surface through the current point. On each thin level line the loss is constant. In the (w, b) plane, the gradient step crosses these lines at a right angle: the direction in which the loss falls fastest.</p>
+            </div>
           </div>
           <div class="legend">
             <span><i style="background:var(--curve)"></i>L<sub>CE</sub></span>
@@ -672,6 +693,7 @@
             <span><i style="background:var(--up)"></i>loss increases</span>
             <span><i style="background:var(--down)"></i>loss decreases</span>
             <span><i class="dot" style="background:var(--next)"></i>new point (w<sup>t+1</sup>, b<sup>t+1</sup>)</span>
+            <span data-loss3d hidden><i style="background:var(--muted)"></i>level lines (3D)</span>
             <span><i class="dash next"></i>the curve after the step</span>
           </div>
         </div>
@@ -778,7 +800,7 @@
     // one input (tabs 1, 2, 3, 4)
     w: 1, b: 0, x: 1.5, xmin: -6, xmax: 6,
     // loss and gradient (tab 3)
-    eta: 0.5, y: 1, wspan: 5, follow: true,
+    eta: 0.5, y: 1, wspan: 5, follow: true, loss3d: false,
     // two inputs (tabs 1, 2, 4)
     w1: 1, w2: -0.6, b2: 0.5, x1: 1.5, x2: 1, xspan: 5,
     // display: decision regions, range of z, one or two inputs (tabs 2 and 4)
@@ -988,8 +1010,9 @@
   // 3D charts: orthographic projection drawn in SVG (painter's algorithm)
   // ------------------------------------------------------------------
   const W3 = 640, H3 = 480;
-  const VIEW0 = { az: 0.6, el: 0.55 };
-  const views = { lin: { ...VIEW0 }, cmp: { ...VIEW0 }, neu: { ...VIEW0 } };
+  // auto: the view was not rotated by hand (the loss surface then picks its side)
+  const VIEW0 = { az: 0.6, el: 0.55, auto: true };
+  const views = { lin: { ...VIEW0 }, cmp: { ...VIEW0 }, neu: { ...VIEW0 }, loss: { ...VIEW0 } };
 
   // theme colors as RGB, read from the CSS variables at each render
   let theme = {};
@@ -999,7 +1022,7 @@
       const h = cs.getPropertyValue(n).trim().replace('#', '');
       return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
     };
-    theme = { pos: rgb('--pos'), neg: rgb('--neg'), curve: rgb('--curve'), panel: rgb('--panel') };
+    theme = { pos: rgb('--pos'), neg: rgb('--neg'), curve: rgb('--curve'), panel: rgb('--panel'), muted: rgb('--muted') };
   }
   const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
   const rgbStr = (c, k = 1) => `rgb(${c.map(v => Math.round(clampTo(v * k, 0, 255))).join(',')})`;
@@ -1020,19 +1043,18 @@
     return out;
   }
 
-  // surface f(x1, x2) over the square [-span, span]², either the plane
-  // z = w1 x1 + w2 x2 + b ('linear') or ŷ = σ(z) ('logistic')
-  function surface3D(o) {
-    const { id, kind, w1, w2, b, x1, x2, span, zd, view, shade, zTitle, valName } = o;
-    const lin = (u, v) => w1 * u + w2 * v + b;
-    const f = kind === 'linear' ? lin : (u, v) => sigmoid(lin(u, v));
-    const thr = kind === 'linear' ? 0 : 0.5;          // height of the decision boundary
+  // The scene of a 3D chart over the rectangle ad × cd with heights in zd:
+  // projection, floor, grid and axes. Shared by surface3D and lossSurface.
+  const segment = (A, B, cls) => `<line class="${cls}" x1="${A[0].toFixed(1)}" y1="${A[1].toFixed(1)}" x2="${B[0].toFixed(1)}" y2="${B[1].toFixed(1)}"/>`;
+  function makeScene({ ad, cd, zd, view, aTitle, cTitle, zTitle }) {
+    const am = (ad[0] + ad[1]) / 2, ah = (ad[1] - ad[0]) / 2;
+    const cm = (cd[0] + cd[1]) / 2, ch = (cd[1] - cd[0]) / 2;
     const zm = (zd[0] + zd[1]) / 2, zh = (zd[1] - zd[0]) / 2;
     const ca = Math.cos(view.az), sa = Math.sin(view.az), ce = Math.cos(view.el), se = Math.sin(view.el);
     const S = 150, cx = W3 / 2, cy = H3 / 2 + 10;
 
     // world coordinates normalized to the cube [-1, 1]² × [-0.75, 0.75]
-    const world = (a, c, z) => [a / span, c / span, (z - zm) / zh * 0.75];
+    const world = (a, c, z) => [(a - am) / ah, (c - cm) / ch, (z - zm) / zh * 0.75];
     // screen position and depth (larger = closer to the viewer)
     const proj = (a, c, z) => {
       const [u, v, h] = world(a, c, z);
@@ -1043,11 +1065,70 @@
       const [X, Y] = proj(q[0], q[1], zf(q[0], q[1]));
       return X.toFixed(1) + ',' + Y.toFixed(1);
     }).join(' ');
-    const seg = (A, B, cls) => `<line class="${cls}" x1="${A[0].toFixed(1)}" y1="${A[1].toFixed(1)}" x2="${B[0].toFixed(1)}" y2="${B[1].toFixed(1)}"/>`;
 
     const z0 = zd[0], floorZ = () => z0;
-    const sq = [[-span, -span], [span, -span], [span, span], [-span, span]];
-    let s = `<polygon class="floor" points="${pts(sq, floorZ)}"/>`;
+    const sq = [[ad[0], cd[0]], [ad[1], cd[0]], [ad[1], cd[1]], [ad[0], cd[1]]];
+    const floor = `<polygon class="floor" points="${pts(sq, floorZ)}"/>`;
+    const ta = ticks(ad[0], ad[1], 6), tc = ticks(cd[0], cd[1], 6);
+    let grid = '';
+    for (const t of ta) grid += segment(proj(t, cd[0], z0), proj(t, cd[1], z0), 'floor-line');
+    for (const t of tc) grid += segment(proj(ad[0], t, z0), proj(ad[1], t, z0), 'floor-line');
+
+    // axes: labels along the floor edges nearest to the viewer
+    const depth = (a, c) => proj(a, c, z0)[2];
+    const cSide = depth(am, cd[0]) > depth(am, cd[1]) ? -1 : 1;
+    const aSide = depth(ad[0], cm) > depth(ad[1], cm) ? -1 : 1;
+    const cEdge = cm + cSide * ch, aEdge = am + aSide * ah;
+    let axes = '';
+    for (const t of ta) {
+      const [X, Y] = proj(t, cm + cSide * ch * 1.12, z0);
+      axes += `<text x="${X}" y="${Y + 4}" text-anchor="middle">${plain(t)}</text>`;
+    }
+    for (const t of tc) {
+      const [X, Y] = proj(am + aSide * ah * 1.12, t, z0);
+      axes += `<text x="${X}" y="${Y + 4}" text-anchor="middle">${plain(t)}</text>`;
+    }
+    const [T1x, T1y] = proj(am, cm + cSide * ch * 1.3, z0);
+    const [T2x, T2y] = proj(am + aSide * ah * 1.3, cm, z0);
+    axes += `<text class="axis-title" x="${T1x}" y="${T1y + 4}" text-anchor="middle">${aTitle}</text>`;
+    axes += `<text class="axis-title" x="${T2x}" y="${T2y + 4}" text-anchor="middle">${cTitle}</text>`;
+    // vertical axis on the leftmost side corner
+    const sideA = [aEdge, cm - cSide * ch], sideB = [am - aSide * ah, cEdge];
+    const corner = proj(sideA[0], sideA[1], z0)[0] < proj(sideB[0], sideB[1], z0)[0] ? sideA : sideB;
+    const zb = proj(corner[0], corner[1], zd[0]), ztop = proj(corner[0], corner[1], zd[1]);
+    axes += segment(zb, ztop, 'axis');
+    for (const t of ticks(zd[0], zd[1], 4)) {
+      const [X, Y] = proj(corner[0], corner[1], t);
+      axes += segment([X - 4, Y], [X, Y], 'axis');
+      axes += `<text x="${X - 8}" y="${Y + 4}" text-anchor="end">${plain(t)}</text>`;
+    }
+    axes += `<text class="axis-title" x="${ztop[0]}" y="${ztop[1] - 10}" text-anchor="middle">${zTitle}</text>`;
+
+    return { world, proj, pts, sq, z0, floorZ, floor, grid, axes, aEdge, cEdge };
+  }
+
+  // brightness of the cell [a0, a1] × [c0, c1] of the surface f, from its normal
+  const LIGHT = [-0.45, -0.55, 0.7], LIGHT_N = Math.hypot(...LIGHT);
+  function cellLight(world, f, a0, a1, c0, c1) {
+    const A = world(a0, c0, f(a0, c0)), B = world(a1, c1, f(a1, c1));
+    const C = world(a1, c0, f(a1, c0)), D = world(a0, c1, f(a0, c1));
+    const d1 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], d2 = [D[0] - C[0], D[1] - C[1], D[2] - C[2]];
+    let n = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]];
+    if (n[2] < 0) n = n.map(v => -v);
+    return 0.62 + 0.38 * Math.max(0, (n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]) / (Math.hypot(...n) * LIGHT_N));
+  }
+
+  // surface f(x1, x2) over the square [-span, span]², either the plane
+  // z = w1 x1 + w2 x2 + b ('linear') or ŷ = σ(z) ('logistic')
+  function surface3D(o) {
+    const { id, kind, w1, w2, b, x1, x2, span, zd, view, shade, zTitle, valName } = o;
+    const lin = (u, v) => w1 * u + w2 * v + b;
+    const f = kind === 'linear' ? lin : (u, v) => sigmoid(lin(u, v));
+    const thr = kind === 'linear' ? 0 : 0.5;          // height of the decision boundary
+    const { world, proj, pts, sq, z0, floorZ, floor, grid, axes, aEdge: uEdge, cEdge: vEdge } =
+      makeScene({ ad: [-span, span], cd: [-span, span], zd, view, aTitle: 'x₁', cTitle: 'x₂', zTitle });
+    const seg = segment;
+    let s = floor;
 
     // decision regions on the floor (the (x1, x2) plane)
     if (shade) {
@@ -1055,42 +1136,14 @@
       if (pPos.length > 2) s += `<polygon class="region-pos" points="${pts(pPos, floorZ)}"/>`;
       if (pNeg.length > 2) s += `<polygon class="region-neg" points="${pts(pNeg, floorZ)}"/>`;
     }
-    const tk = ticks(-span, span, 6);
-    for (const t of tk) {
-      s += seg(proj(t, -span, z0), proj(t, span, z0), 'floor-line');
-      s += seg(proj(-span, t, z0), proj(span, t, z0), 'floor-line');
-    }
+    s += grid;
     // boundary line on the floor: where the line w1 x1 + w2 x2 + b = 0 cuts the square
     const cut = clipHalf(sq, w1, w2, b).filter(q => q[2]);
     if (shade && cut.length === 2) {
       s += seg(proj(cut[0][0], cut[0][1], z0), proj(cut[1][0], cut[1][1], z0), 'boundary');
     }
 
-    // axes: x1 and x2 labels along the floor edges nearest to the viewer
-    const depth = (a, c) => proj(a, c, z0)[2];
-    const vEdge = depth(0, -span) > depth(0, span) ? -span : span;
-    const uEdge = depth(-span, 0) > depth(span, 0) ? -span : span;
-    for (const t of tk) {
-      const [X1, Y1] = proj(t, vEdge * 1.12, z0);
-      s += `<text x="${X1}" y="${Y1 + 4}" text-anchor="middle">${plain(t)}</text>`;
-      const [X2, Y2] = proj(uEdge * 1.12, t, z0);
-      s += `<text x="${X2}" y="${Y2 + 4}" text-anchor="middle">${plain(t)}</text>`;
-    }
-    const [T1x, T1y] = proj(0, vEdge * 1.3, z0);
-    const [T2x, T2y] = proj(uEdge * 1.3, 0, z0);
-    s += `<text class="axis-title" x="${T1x}" y="${T1y + 4}" text-anchor="middle">x₁</text>`;
-    s += `<text class="axis-title" x="${T2x}" y="${T2y + 4}" text-anchor="middle">x₂</text>`;
-    // vertical axis on the leftmost side corner
-    const sideA = [uEdge, -vEdge], sideB = [-uEdge, vEdge];
-    const corner = proj(sideA[0], sideA[1], z0)[0] < proj(sideB[0], sideB[1], z0)[0] ? sideA : sideB;
-    const zb = proj(corner[0], corner[1], zd[0]), ztop = proj(corner[0], corner[1], zd[1]);
-    s += seg(zb, ztop, 'axis');
-    for (const t of ticks(zd[0], zd[1], 4)) {
-      const [X, Y] = proj(corner[0], corner[1], t);
-      s += seg([X - 4, Y], [X, Y], 'axis');
-      s += `<text x="${X - 8}" y="${Y + 4}" text-anchor="end">${plain(t)}</text>`;
-    }
-    s += `<text class="axis-title" x="${ztop[0]}" y="${ztop[1] - 10}" text-anchor="middle">${zTitle}</text>`;
+    s += axes;
 
     // sample guides on the floor (toward both axes)
     const fp = proj(x1, x2, z0);
@@ -1099,7 +1152,6 @@
     // surface: grid cells, cut at the decision boundary (and at the z range
     // for the plane), sorted back to front
     const N = kind === 'linear' ? 14 : 26;
-    const Lt = [-0.45, -0.55, 0.7], Ln = Math.hypot(...Lt);
     const items = [];
     for (let i = 0; i < N; i++) {
       for (let j = 0; j < N; j++) {
@@ -1113,13 +1165,7 @@
           if (poly.length < 3) continue;
           poly = poly.map(q => [q[0], q[1]]);
         }
-        // lighting from the normal of the cell
-        const A = world(a0, c0, f(a0, c0)), B = world(a1, c1, f(a1, c1));
-        const C = world(a1, c0, f(a1, c0)), D = world(a0, c1, f(a0, c1));
-        const d1 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], d2 = [D[0] - C[0], D[1] - C[1], D[2] - C[2]];
-        let n = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]];
-        if (n[2] < 0) n = n.map(v => -v);
-        const light = 0.62 + 0.38 * Math.max(0, (n[0] * Lt[0] + n[1] * Lt[1] + n[2] * Lt[2]) / (Math.hypot(...n) * Ln));
+        const light = cellLight(world, f, a0, a1, c0, c1);
         const fc = f((a0 + a1) / 2, (c0 + c1) / 2);
         const heightColor = mix(mix(theme.curve, theme.panel, 0.6), theme.curve, clampTo((fc - zd[0]) / (zd[1] - zd[0]), 0, 1));
 
@@ -1320,6 +1366,101 @@
     return s;
   }
 
+  // Azimuth from which the loss surface rises away from the viewer, so its low
+  // part stays visible: the loss grows toward −(x, 1) for y = 1, (x, 1) for y = 0.
+  const lossAzimuth = (x, y) => (y === 1 ? Math.PI : 0) + (x < 0 ? -VIEW0.az : VIEW0.az);
+
+  // The loss as a surface over both parameters, L(w, b). The charts over w and
+  // over b are its cuts along the two lines through the current point, drawn in
+  // the same color. One gradient step moves the point in w and b at once.
+  function lossSurface(id, o) {
+    const { w, b, x, y, wNew, bNew, wd, bd, view } = o;
+    const f = (u, v) => lossOf(u * x + v, y);
+    // the loss is convex, so its maximum over the rectangle is at a corner
+    const lmax = Math.max(1.05 * Math.max(...wd.flatMap(u => bd.map(v => f(u, v)))), 0.5);
+    const zd = [0, lmax];
+    const { world, proj, z0, floor, grid, axes, aEdge, cEdge } =
+      makeScene({ ad: wd, cd: bd, zd, view, aTitle: 'w', cTitle: 'b', zTitle: 'L_CE(w, b)' });
+    let s = `<defs><marker id="${id}-next" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--next)"/></marker></defs>`;
+    s += floor + grid + axes;
+
+    const inside = (u, v) => u >= wd[0] && u <= wd[1] && v >= bd[0] && v <= bd[1];
+    const here = inside(w, b);
+    const fp = proj(w, b, z0);
+    if (here) s += segment(fp, proj(w, cEdge, z0), 'faint') + segment(fp, proj(aEdge, b, z0), 'faint');
+
+    // surface cells and level lines, sorted back to front. A level line
+    // L = l is the straight line w·x + b = z with z = ∓ln(eˡ − 1).
+    const levels = ticks(0, lmax, 10).filter(l => l > 0).map(l => (y === 1 ? -1 : 1) * Math.log(Math.expm1(l)));
+    const N = 26, items = [];
+    for (let i = 0; i < N; i++) {
+      for (let j = 0; j < N; j++) {
+        const a0 = wd[0] + (wd[1] - wd[0]) * i / N, a1 = wd[0] + (wd[1] - wd[0]) * (i + 1) / N;
+        const c0 = bd[0] + (bd[1] - bd[0]) * j / N, c1 = bd[0] + (bd[1] - bd[0]) * (j + 1) / N;
+        const cell = [[a0, c0], [a1, c0], [a1, c1], [a0, c1]];
+        const P3 = cell.map(q => proj(q[0], q[1], f(q[0], q[1])));
+        const d = P3.reduce((acc, q) => acc + q[2], 0) / 4;
+        const height = clampTo(f((a0 + a1) / 2, (c0 + c1) / 2) / lmax, 0, 1);
+        // pale colors and soft light, so the curves and level lines stand out
+        const base = mix(theme.panel, theme.muted, 0.12 + 0.33 * height);
+        const fill = rgbStr(base, 0.75 + 0.25 * cellLight(world, f, a0, a1, c0, c1));
+        items.push({ d, s: `<polygon points="${P3.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ')}" fill="${fill}" stroke="${fill}" stroke-width="0.6"/>` });
+        for (const z of levels) {
+          const c = clipHalf(cell, x, 1, -z).filter(q => q[2]);
+          if (c.length === 2) {
+            const [A, B] = c.map(q => proj(q[0], q[1], f(q[0], q[1])));
+            items.push({ d: d + 1e-4, s: segment(A, B, 'level') });
+          }
+        }
+      }
+    }
+    items.sort((A, B) => A.d - B.d);
+    for (const it of items) s += it.s;
+
+    if (!here) {
+      return s + `<text x="${W3 / 2}" y="16" text-anchor="middle">current (w, b) is outside the chart range</text>`;
+    }
+
+    // a path on the surface above the segment (u0, v0) → (u1, v1)
+    const pathOn = (u0, v0, u1, v1, n = 60) => {
+      let d = '';
+      for (let i = 0; i <= n; i++) {
+        const u = u0 + (u1 - u0) * i / n, v = v0 + (v1 - v0) * i / n;
+        const [X, Y] = proj(u, v, f(u, v));
+        d += (i ? 'L' : 'M') + X.toFixed(1) + ',' + Y.toFixed(1);
+      }
+      return d;
+    };
+    // the two cuts, each labelled at its high end with the parameter it fixes
+    s += `<path class="curve" d="${pathOn(wd[0], b, wd[1], b)}"/>`;
+    s += `<path class="curve" d="${pathOn(w, bd[0], w, bd[1])}"/>`;
+    const high = (A, B) => (f(...A) >= f(...B) ? proj(...A, f(...A)) : proj(...B, f(...B)));
+    const E1 = high([wd[0], b], [wd[1], b]), E2 = high([w, bd[0]], [w, bd[1]]);
+    s += `<text class="lbl-curve halo" x="${E1[0]}" y="${E1[1] - 8}" text-anchor="middle">b = ${plain(b)}</text>`;
+    s += `<text class="lbl-curve halo" x="${E2[0]}" y="${E2[1] - 8}" text-anchor="middle">w = ${plain(w)}</text>`;
+
+    // gradient step along the surface, cut where it leaves the chart
+    const L = f(w, b), LNew = f(wNew, bNew), arrives = inside(wNew, bNew);
+    const reach = (v, dv, d) => (dv > 0 ? (d[1] - v) / dv : dv < 0 ? (d[0] - v) / dv : Infinity);
+    const k = Math.min(1, reach(w, wNew - w, wd), reach(b, bNew - b, bd));
+    const we = w + k * (wNew - w), be = b + k * (bNew - b);
+    const sp = proj(w, b, L), np = proj(we, be, f(we, be));
+    s += segment(fp, sp, 'guide');
+    s += `<circle class="point" cx="${fp[0]}" cy="${fp[1]}" r="3.5"/>`;
+    if (Math.hypot(np[0] - sp[0], np[1] - sp[1]) > 3) {
+      s += `<path class="step" fill="none" d="${pathOn(w, b, we, be)}" marker-end="url(#${id}-next)"/>`;
+    }
+    if (arrives) s += `<circle class="next" cx="${np[0]}" cy="${np[1]}" r="6"/>`;
+    s += `<circle class="point" cx="${sp[0]}" cy="${sp[1]}" r="6"/>`;
+
+    // labels on opposite sides: the current point above, the new one below
+    const right = np[0] >= sp[0];
+    const label = (P, side, dy, cls, txt) => `<text class="${cls} halo" x="${P[0] + side * 10}" y="${P[1] + dy}" text-anchor="${side > 0 ? 'start' : 'end'}">${txt}</text>`;
+    s += label(sp, right ? -1 : 1, -10, 'lbl-point', `L = ${plain(L)}`);
+    s += label(np, right ? 1 : -1, 20, 'lbl-next', arrives ? `L⁽ᵗ⁺¹⁾ = ${plain(LNew)}` : `L⁽ᵗ⁺¹⁾ = ${plain(LNew)} (off chart)`);
+    return s;
+  }
+
   function renderLoss() {
     const { w, b, x, xmin, xmax, eta, y, wspan, shade } = state;
     if (state.follow) { wCenter = w; bCenter = b; }
@@ -1374,6 +1515,14 @@
       const lmax = Math.max(1.1 * Math.max(...ends), 0.5);
       $('chart-loss-w').innerHTML = lossSlice('c3w', { ...overW, lmax });
       $('chart-loss-b').innerHTML = lossSlice('c3b', { ...overB, lmax });
+
+      // optional 3D view of the same loss over both parameters
+      $('loss-charts').classList.toggle('with3d', state.loss3d);
+      for (const el of document.querySelectorAll('[data-loss3d]')) el.hidden = !state.loss3d;
+      if (state.loss3d) {
+        if (views.loss.auto) views.loss.az = lossAzimuth(x, y);
+        $('chart-loss-3d').innerHTML = lossSurface('c3s', { w, b, x, y, wNew, bNew, wd: overW.d, bd: overB.d, view: views.loss });
+      }
 
       setTex('eq-loss', String.raw`L_{CE}(\hat{y}, y) = -\ln p(y|x) = -\left[\, y \ln \hat{y} + (1 - y) \ln (1 - \hat{y}) \,\right]`);
       const lossAt = y === 1 ? String.raw`-\ln(${fmt(yhat)})` : String.raw`-\ln(1 - ${fmt(yhat)})`;
@@ -1763,6 +1912,7 @@
     const v = views[drag.key];
     v.az = drag.az + (e.clientX - drag.x) * 0.01;
     v.el = clampTo(drag.el + (e.clientY - drag.y) * 0.01, 0.05, 1.35);
+    v.auto = false;
     update();
   });
   const endDrag = () => { drag = null; };
