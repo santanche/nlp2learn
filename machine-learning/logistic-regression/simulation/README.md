@@ -31,7 +31,7 @@ kept in the URL hash, so a link can open a given tab directly.
 |---|---|---|
 | 1 · From linear to logistic | `#linear` (default) | A linear regression next to the logistic regression built from it, for one and two inputs |
 | 2 · Linear and activation | `#compose` | Logistic regression as two chained functions: x → z → ŷ |
-| 3 · Loss and gradient | `#loss` | How the weight changes ŷ, p(y\|x), the cross-entropy loss, its derivative and one gradient step |
+| 3 · Loss and gradient | `#loss` | How the weight and the bias change ŷ, p(y\|x), the cross-entropy loss and its derivatives, and one gradient step on both |
 | 4 · Neural unit | `#neuron` | The neuron diagram, with Σ and σ connected to the charts of what they compute |
 
 ### 1.1 Tab 1 · From linear to logistic
@@ -93,22 +93,34 @@ the composition with numbers: ŷ = σ(1 · 1.5 + 0) = σ(1.5) = 0.818.
 
 ### 1.3 Tab 3 · Loss and gradient
 
-This tab was the original simulation. Three charts, each with its equations
-and the current numbers:
+This tab was the original simulation. One curve over x, then two pairs of
+charts over the parameters, each with its equations and the current numbers:
 
 1. **Logistic regression curve**: ŷ = σ(w·x + b) over x, with the sample
    and its projection on the ŷ axis.
-2. **p(y|x) as a function of w** (x and b fixed): the probability the model
-   gives the true label, p(y|x) = ŷ^y (1 − ŷ)^(1 − y), with the current w and
-   the w after one gradient step.
-3. **Cross-entropy loss over w**: L_CE(w) = −ln p(y|x), its tangent at w
-   (the derivative ∂L/∂w = (ŷ − y)·x), arrows for the directions in which the
-   loss rises and falls, and the step w ← w − η·∂L/∂w to the new point.
-   A note explains the step and warns when the learning rate overshoots.
+2. **p(y|x) over w and over b** (two charts): the probability the model
+   gives the true label, p(y|x) = ŷ^y (1 − ŷ)^(1 − y), with the current
+   parameters and those after one gradient step.
+3. **Cross-entropy loss over w and over b** (two charts): L_CE = −ln p(y|x),
+   its tangent (the derivatives ∂L/∂w = (ŷ − y)·x and ∂L/∂b = (ŷ − y)·1),
+   arrows for the directions in which the loss rises and falls, and the step
+   w ← w − η·∂L/∂w, b ← b − η·∂L/∂b to the new point. The two charts share the
+   vertical scale, so their slopes can be compared. A note explains the step.
 
-Controls: w, b, x, range of x, learning rate η, true label y, weight range
-(charts 2–3) with *Center on current w*, shading (chart 1), layout, and
-**Take gradient step**, which applies one step to w.
+Each chart of a pair is a **slice**: it varies one parameter and keeps the
+other at its current value (written on the axis title). A gradient step
+changes w and b together, so the new point is not on the current curve of
+either slice. The **dashed curve** is the same slice after the step, with the
+other parameter updated, and the new point is on it. After **Take gradient
+step** the dashed curve becomes the solid one.
+
+With x = 0 the w charts are flat and only the bias learns. The step never
+overshoots here: the loss of a single sample only falls as z moves toward the
+side of its label, however large η is.
+
+Controls: w, b, x, range of x, learning rate η, true label y, range of w and b
+(charts 2–3) with *Center on current w and b*, shading (chart 1), layout, and
+**Take gradient step**, which applies one step to both w and b.
 
 *Layout* chooses between "each chart with its equations" (rows) and "charts
 side by side, equations below". The choice is remembered in the browser
@@ -233,7 +245,7 @@ const state = { ...DEFAULTS };
 | `w`, `b`, `x` | one-input weight, bias, sample | 1, 2, 3, 4 |
 | `xmin`, `xmax` | horizontal range of the one-input charts | 1, 2, 3, 4 |
 | `eta`, `y` | learning rate, true label of the sample | 3 |
-| `wspan`, `follow` | half-width of the w axis, center it on the current w | 3 |
+| `wspan`, `follow` | half-width of the w and b axes, center them on the current w and b | 3 |
 | `w1`, `w2`, `b2`, `x1`, `x2` | two-input weights, bias, sample | 1, 2, 4 |
 | `xspan` | the 3D charts cover x₁, x₂ ∈ [−xspan, xspan] | 1, 2, 4 |
 | `zspan` | z axes cover [−zspan, zspan] | 1, 2, 4 |
@@ -248,7 +260,7 @@ Transient values, not edited by controls:
 | Variable | Meaning |
 |---|---|
 | `activeTab` | the tab being shown, `'linear'`, `'compose'`, `'loss'` or `'neuron'` |
-| `wCenter` | center of the w axis in tab 3 (follows `w` when `follow` is on) |
+| `wCenter`, `bCenter` | centers of the w and b axes in tab 3 (follow `w` and `b` when `follow` is on) |
 | `probeZ` | z under the pointer in tab 2, `null` when the pointer is away |
 | `views.lin`, `views.cmp`, `views.neu` | `{az, el}` rotation of the 3D charts of tabs 1, 2 and 4 |
 | `theme` | palette colors as RGB, read from the CSS variables at each render (§3.6) |
@@ -307,12 +319,13 @@ All 2D charts use a 640 × 360 viewBox with margins `M = {l: 58, r: 22, t: 18, b
 | `pathOf(f, d0, d1, sx, sy, n)` | polyline of a function |
 | `linearChart(id, o)` | z = w·v + b: shading, line, sample, optional probe |
 | `logisticChart(id, o)` | σ(w·v + b): shading, curve, sample, optional probe. With `w = 1, b = 0` it is the activation chart σ(z) over z. |
+| `probSlice(id, o)`, `lossSlice(id, o)` | tab 3: p(y\|x) and the loss over one parameter, now and after the gradient step. The same functions draw the w and the b charts. |
 | `regionsY(P, yd, thr, w, posLbl, negLbl, sampleY)` | the vertical-axis bands, threshold line and labels (§2.2). Returns `{bg, fg}` so the bands go under the curve and the labels above it. |
 | `samplePoint(…)` | sample point with guides to both axes and value labels; hollow and "(off chart)" when outside |
 | `probePoint(…)` | the violet probe point with its guides and coordinates |
 
 Chart id prefixes in use: `la`, `lb` (tab 1), `ka`, `kb`, `kc` (tab 2), `c1`,
-`c2`, `c3` (tab 3), `na`, `nb` (tab 4).
+`c2w`, `c2b`, `c3w`, `c3b` (tab 3), `na`, `nb` (tab 4).
 
 ### 3.6 3D engine (`surface3D`)
 
@@ -379,6 +392,8 @@ are unchanged.
   stable forms. The loss is `lossOf(z, y)` = softplus(−z) for y = 1 and
   softplus(z) for y = 0, which equals −[y ln σ(z) + (1 − y) ln(1 − σ(z))]
   without taking the log of 0.
+* `gradientStep({w, b, x, y, eta})` returns both derivatives and the updated
+  parameters. The charts and the **Take gradient step** button both use it.
 * `fmt(v)` formats numbers for TeX: three decimals, scientific notation
   outside [10⁻³, 10⁵), ±∞. `p(v)` adds parentheses to negatives, `signed(v)`
   gives "+ v" / "− |v|", and `plain(v)` is the plain-text version for SVG
@@ -421,6 +436,8 @@ this:
 * **Numbers**: the values in the charts and equations agree across tabs (for
   the defaults, z = 1.5 → ŷ = 0.818 with one input, and z = 1.4 → ŷ = 0.802 with
   two inputs).
+* **Gradient step**: for several (w, b, x, y, η), the w and b set by the button
+  match a step with finite-difference derivatives of `lossOf`.
 * **Events**: synthetic `PointerEvent`/`MouseEvent`s were dispatched on the
   nested charts of tab 2, at positions mapped from chart units with
   `getScreenCTM()`, and the resulting `state` was read back with

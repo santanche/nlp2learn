@@ -187,8 +187,13 @@
     }
     .pair-grid > .panel { margin-bottom: 0; }
 
+    /* tab 3, charts 2 and 3: one chart over w, one over b, equations below */
+    .row-grid.duo { grid-template-columns: minmax(0, 1fr); }
+    .eq + .eq-grid { margin-top: 14px; }
+    .charts2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+
     @media (max-width: 900px) {
-      .row-grid, .pair-grid { grid-template-columns: 1fr; }
+      .row-grid, .pair-grid, .charts2 { grid-template-columns: 1fr; }
     }
 
     /* ---------- side-by-side layout: charts in one row, equations below ---------- */
@@ -237,6 +242,9 @@
       /* charts are a third as wide: enlarge text in SVG units, shrink equations */
       #sections.side svg.chart text { font-size: 18px; }
       #sections.side .eq { font-size: .82em; }
+      /* the w and b charts (and their equations) are stacked in the column */
+      #sections.side .charts2,
+      #sections.side .eq-grid { grid-template-columns: minmax(0, 1fr); }
     }
 
     svg.chart { width: 100%; height: auto; display: block; }
@@ -244,13 +252,13 @@
     svg.chart .axis { stroke: var(--muted); stroke-width: 1; }
     svg.chart .gridline { stroke: var(--grid); stroke-width: 1; }
     svg.chart .curve { fill: none; stroke: var(--curve); stroke-width: 2.5; }
+    svg.chart .curve-next { fill: none; stroke: var(--next); stroke-width: 1.8; stroke-dasharray: 7 5; }
     svg.chart .guide { stroke: var(--point); stroke-width: 1.5; stroke-dasharray: 5 4; }
     svg.chart .faint { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 4; opacity: .7; }
     svg.chart .tangent { stroke: var(--tangent); stroke-width: 2; }
     svg.chart .point { fill: var(--point); stroke: var(--panel); stroke-width: 2; }
     svg.chart .point-off { fill: var(--panel); stroke: var(--point); stroke-width: 2; }
     svg.chart .next { fill: var(--next); stroke: var(--panel); stroke-width: 2; }
-    svg.chart .next-ghost { fill: none; stroke: var(--next); stroke-width: 2; }
     svg.chart .arrow-up { stroke: var(--up); stroke-width: 2.5; }
     svg.chart .arrow-down { stroke: var(--down); stroke-width: 2.5; }
     svg.chart .step { stroke: var(--next); stroke-width: 2; stroke-dasharray: 6 4; }
@@ -306,7 +314,8 @@
     .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
     .legend i.dot { width: 9px; height: 9px; border-radius: 50%; }
     .legend i.box { width: 12px; height: 12px; border-radius: 2px; opacity: .55; }
-    .legend i.dash { background: none !important; border-top: 2px dashed var(--ink); height: 0; opacity: .7; }
+    .legend i.dash { background: none !important; border-radius: 0; border-top: 2px dashed var(--ink); height: 0; opacity: .7; }
+    .legend i.dash.next { width: 20px; border-top-color: var(--next); opacity: 1; }
     .no-shade .shade-only { display: none; }
 
     .eq { overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
@@ -521,7 +530,7 @@
        TAB 3 · loss and gradient (original simulation)
        ===================================================================== -->
   <div class="tab-panel" id="panel-loss" role="tabpanel" aria-labelledby="tab-loss" hidden>
-    <p class="subtitle">How the weight <i>w</i> of a logistic regression changes the prediction ŷ, the cross-entropy loss, its derivative, and one gradient-descent step.</p>
+    <p class="subtitle">How the weight <i>w</i> and the bias <i>b</i> of a logistic regression change the prediction ŷ, the cross-entropy loss and its derivatives, and how one gradient-descent step updates both.</p>
 
     <section class="panel">
       <div class="controls">
@@ -568,9 +577,9 @@
           </select>
         </div>
         <div class="control">
-          <label for="wspan-num">Weight range ± <span>charts 2 and 3</span></label>
+          <label for="wspan-num">Range of w and b ± <span>charts 2 and 3</span></label>
           <input type="number" id="wspan-num" data-key="wspan" step="1" min="0.5">
-          <div class="check"><input type="checkbox" id="follow-chk" data-key="follow"><label for="follow-chk">Center on current w</label></div>
+          <div class="check"><input type="checkbox" id="follow-chk" data-key="follow"><label for="follow-chk">Center on current w and b</label></div>
         </div>
         <div class="control">
           <label>Decision regions <span>chart 1</span></label>
@@ -584,7 +593,7 @@
           </select>
         </div>
         <div class="control buttons">
-          <button id="step-btn" title="Replace w by the new weight w − η·∂L/∂w">Take gradient step</button>
+          <button id="step-btn" title="Replace w by w − η·∂L/∂w and b by b − η·∂L/∂b">Take gradient step</button>
           <button class="secondary" data-reset="w b x xmin xmax eta y wspan follow">Reset</button>
         </div>
       </div>
@@ -614,51 +623,81 @@
       </div>
     </section>
 
-    <!-- ===================== 2. p(y|x) as a function of w ===================== -->
+    <!-- ===================== 2. p(y|x) over w and over b ===================== -->
     <section class="panel">
-      <h2>2 · Probability of the true label p(y|x) as a function of the weight (x fixed)</h2>
-      <div class="row-grid">
+      <h2>2 · Probability of the true label p(y|x) over the weight and over the bias</h2>
+      <div class="row-grid duo">
         <div class="chart-cell">
-          <svg class="chart" id="chart-yhat" viewBox="0 0 640 360" role="img" aria-label="Probability of the true label as a function of the weight"></svg>
+          <div class="charts2">
+            <svg class="chart" id="chart-prob-w" viewBox="0 0 640 360" role="img" aria-label="Probability of the true label as a function of the weight, bias fixed"></svg>
+            <svg class="chart" id="chart-prob-b" viewBox="0 0 640 360" role="img" aria-label="Probability of the true label as a function of the bias, weight fixed"></svg>
+          </div>
           <div class="legend">
             <span><i style="background:var(--curve)"></i>p(y|x) = ŷ<sup>y</sup>(1 − ŷ)<sup>1−y</sup></span>
-            <span><i class="dot" style="background:var(--point)"></i>current w</span>
-            <span><i class="dot" style="background:var(--next)"></i>w after one gradient step</span>
-            <span><i style="background:var(--muted)"></i>ideal p = 1</span>
+            <span><i class="dot" style="background:var(--point)"></i>current w, b</span>
+            <span><i class="dot" style="background:var(--next)"></i>w, b after one gradient step</span>
+            <span><i class="dash next"></i>the curve after the step</span>
           </div>
         </div>
         <div class="eq-cell">
           <h3>Probability of the label (Bernoulli)</h3>
-          <div class="eq" id="eq-yhat"></div>
-          <div class="eq" id="eq-yhat-sample"></div>
-          <p class="note">Here the sample x and the bias b are fixed; only the weight w varies along the horizontal axis. Training pushes p(y|x) toward 1, and the loss in chart 3 is L<sub>CE</sub> = −ln p(y|x).</p>
+          <div class="eq" id="eq-prob"></div>
+          <div class="eq-grid">
+            <div>
+              <h3>Over the weight <span style="text-transform:none">(x, b fixed)</span></h3>
+              <div class="eq" id="eq-prob-w"></div>
+            </div>
+            <div>
+              <h3>Over the bias <span style="text-transform:none">(x, w fixed)</span></h3>
+              <div class="eq" id="eq-prob-b"></div>
+            </div>
+          </div>
+          <p class="note">Each chart varies one parameter and keeps the other at its current value. A gradient step changes both at once, so each curve also moves: the dashed curve is the same chart after the step, and the new point is on it. Training pushes p(y|x) toward 1, and the loss in chart 3 is L<sub>CE</sub> = −ln p(y|x).</p>
         </div>
       </div>
     </section>
 
-    <!-- ===================== 3. loss + derivative + step ===================== -->
+    <!-- ===================== 3. loss + derivatives + step ===================== -->
     <section class="panel">
-      <h2>3 · Cross-entropy loss, derivative and gradient step (x fixed)</h2>
-      <div class="row-grid">
+      <h2>3 · Cross-entropy loss, derivatives and gradient step</h2>
+      <div class="row-grid duo">
         <div class="chart-cell">
-          <svg class="chart" id="chart-loss" viewBox="0 0 640 360" role="img" aria-label="Loss as a function of the weight with tangent and descent arrows"></svg>
+          <div class="charts2">
+            <svg class="chart" id="chart-loss-w" viewBox="0 0 640 360" role="img" aria-label="Loss as a function of the weight, bias fixed, with tangent and descent arrows"></svg>
+            <svg class="chart" id="chart-loss-b" viewBox="0 0 640 360" role="img" aria-label="Loss as a function of the bias, weight fixed, with tangent and descent arrows"></svg>
+          </div>
           <div class="legend">
-            <span><i style="background:var(--curve)"></i>L<sub>CE</sub>(w)</span>
-            <span><i style="background:var(--tangent)"></i>tangent (derivative at w)</span>
+            <span><i style="background:var(--curve)"></i>L<sub>CE</sub></span>
+            <span><i style="background:var(--tangent)"></i>tangent (partial derivative)</span>
             <span><i style="background:var(--up)"></i>loss increases</span>
             <span><i style="background:var(--down)"></i>loss decreases</span>
-            <span><i class="dot" style="background:var(--next)"></i>new point w<sup>t+1</sup></span>
+            <span><i class="dot" style="background:var(--next)"></i>new point (w<sup>t+1</sup>, b<sup>t+1</sup>)</span>
+            <span><i class="dash next"></i>the curve after the step</span>
           </div>
         </div>
         <div class="eq-cell">
           <h3>Loss function</h3>
           <div class="eq" id="eq-loss"></div>
-          <div class="eq" id="eq-loss-sample"></div>
-          <h3>Derivative (slope of the tangent)</h3>
-          <div class="eq" id="eq-deriv"></div>
-          <div class="eq" id="eq-deriv-sample"></div>
-          <h3>Gradient step with learning rate <span style="text-transform:none">η</span></h3>
-          <div class="eq" id="eq-step"></div>
+          <div class="eq-grid">
+            <div>
+              <h3>Loss over the weight</h3>
+              <div class="eq" id="eq-loss-w"></div>
+              <h3>Derivative for the weight</h3>
+              <div class="eq" id="eq-deriv-w"></div>
+              <h3>Weight step with learning rate <span style="text-transform:none">η</span></h3>
+              <div class="eq" id="eq-step-w"></div>
+            </div>
+            <div>
+              <h3>Loss over the bias</h3>
+              <div class="eq" id="eq-loss-b"></div>
+              <h3>Derivative for the bias</h3>
+              <div class="eq" id="eq-deriv-b"></div>
+              <h3>Bias step with learning rate <span style="text-transform:none">η</span></h3>
+              <div class="eq" id="eq-step-b"></div>
+            </div>
+          </div>
+          <h3>Loss after updating both</h3>
+          <div class="eq" id="eq-step-loss"></div>
           <p class="note" id="step-note"></p>
         </div>
       </div>
@@ -746,7 +785,8 @@
     shade: true, zspan: 8, inputs: 1,
   };
   const state = { ...DEFAULTS };
-  let wCenter = state.w;
+  // centers of the w and b axes in tab 3
+  let wCenter = state.w, bCenter = state.b;
   // z value under the pointer in tab 2 (null when the pointer is away);
   // transient, so it is not part of the state the controls edit
   let probeZ = null;
@@ -1178,20 +1218,123 @@
   }
 
   // ------------------------------------------------------------------
-  // TAB 2 · loss and gradient
+  // TAB 3 · loss and gradient
   // ------------------------------------------------------------------
+  // One gradient-descent step on the sample. Both derivatives come from the
+  // current w and b, so the two parameters are updated together.
+  function gradientStep({ w, b, x, y, eta }) {
+    const err = sigmoid(w * x + b) - y;    // ŷ − y, shared by both derivatives
+    const gw = err * x, gb = err;          // ∂L/∂w, ∂L/∂b
+    return { err, gw, gb, wNew: w - eta * gw, bNew: b - eta * gb };
+  }
+
+  // Charts 2 and 3 are slices: one parameter (name) varies over d, the other
+  // one (other) is fixed. Common fields of o:
+  //   v, vNew      the parameter now and after the gradient step
+  //   z, zNew      functions v → z, with the other parameter now / after the step
+  // The step moves both parameters, so the new point is on the curve of zNew.
+  const sliceTitle = o => `${o.name} (with ${o.other} = ${plain(o.otherV)} fixed)`;
+
+  // p(y|x) over one parameter
+  function probSlice(id, o) {
+    const { name, v, vNew, z, zNew, d, y } = o;
+    const prob = t => sigmoid(y === 1 ? t : -t);     // ŷ for y = 1, 1 − ŷ for y = 0
+    const P = makePlot(d, [0, 1], sliceTitle(o), 'p(y|x)', id);
+    let s = P.s;
+    s += `<line class="faint" x1="${M.l}" x2="${W - M.r}" y1="${P.sy(1)}" y2="${P.sy(1)}"/>`;
+    s += `<path class="curve-next" d="${pathOf(u => prob(zNew(u)), d[0], d[1], P.sx, P.sy)}"/>`;
+    s += `<path class="curve" d="${pathOf(u => prob(z(u)), d[0], d[1], P.sx, P.sy)}"/>`;
+    s += `<text class="halo" x="${W - M.r - 4}" y="${P.sy(1) + 16}" text-anchor="end">ideal p = 1</text>`;
+    if (v >= d[0] && v <= d[1]) {
+      const px = P.sx(v), pNow = prob(z(v)), py = P.sy(pNow);
+      s += `<line class="guide" x1="${px}" x2="${px}" y1="${H - M.b}" y2="${py}"/>`;
+      s += `<line class="guide" x1="${M.l}" x2="${px}" y1="${py}" y2="${py}"/>`;
+      s += `<circle class="point" cx="${px}" cy="${py}" r="6"/>`;
+      s += `<text class="lbl-point halo" x="${M.l + 6}" y="${py + (pNow > 0.85 ? 16 : -6)}">p = ${plain(pNow)}</text>`;
+      s += `<text class="lbl-point halo" x="${px + 8}" y="${H - M.b - 6}">${name} = ${plain(v)}</text>`;
+    }
+    if (vNew >= d[0] && vNew <= d[1]) {
+      s += `<circle class="next" cx="${P.sx(vNew)}" cy="${P.sy(prob(zNew(vNew)))}" r="5"/>`;
+    }
+    return s;
+  }
+
+  // loss over one parameter, with its tangent (slope grad), arrows and step
+  function lossSlice(id, o) {
+    const { name, v, vNew, z, zNew, d, y, grad, lmax } = o;
+    const P = makePlot(d, [0, lmax], sliceTitle(o), `L_CE(${name})`, id);
+    let s = P.s;
+    s += `<path class="curve-next" ${P.clip} d="${pathOf(u => lossOf(zNew(u), y), d[0], d[1], P.sx, P.sy)}"/>`;
+    s += `<path class="curve" ${P.clip} d="${pathOf(u => lossOf(z(u), y), d[0], d[1], P.sx, P.sy)}"/>`;
+    if (v < d[0] || v > d[1]) {
+      return s + `<text x="${W / 2}" y="${M.t + 20}" text-anchor="middle">current ${name} is outside the chart range</text>`;
+    }
+    const L = lossOf(z(v), y), LNew = lossOf(zNew(vNew), y);
+    const px = P.sx(v), py = P.sy(L);
+
+    // tangent line L(v) + grad·(u − v)
+    const half = (d[1] - d[0]) * 0.225, t0 = v - half, t1 = v + half;
+    s += `<line class="tangent" ${P.clip} x1="${P.sx(t0)}" y1="${P.sy(L + grad * (t0 - v))}" x2="${P.sx(t1)}" y2="${P.sy(L + grad * (t1 - v))}"/>`;
+
+    // arrows along the tangent, in screen space
+    if (Math.abs(grad) > 1e-9) {
+      let dx = P.sx(v + 1) - px, dy = P.sy(L + grad) - py;
+      const n = Math.hypot(dx, dy);
+      dx /= n; dy /= n;
+      const sg = Math.sign(grad);           // +v moves loss up when grad > 0
+      const len = 62, off = 9;
+      const ux = sg * dx, uy = sg * dy;      // direction of increasing loss
+      s += `<line class="arrow-up" x1="${px + ux * off}" y1="${py + uy * off}" x2="${px + ux * len}" y2="${py + uy * len}" marker-end="${P.marker('up')}"/>`;
+      s += `<line class="arrow-down" x1="${px - ux * off}" y1="${py - uy * off}" x2="${px - ux * len}" y2="${py - uy * len}" marker-end="${P.marker('down')}"/>`;
+      s += `<text class="lbl-up halo" x="${px + ux * (len + 10)}" y="${py + uy * (len + 10) - 4}" text-anchor="${ux > 0 ? 'start' : 'end'}">loss ↑</text>`;
+      s += `<text class="lbl-down halo" x="${px - ux * (len + 10)}" y="${py - uy * (len + 10) - 4}" text-anchor="${ux > 0 ? 'end' : 'start'}">loss ↓</text>`;
+    }
+
+    // gradient step: v → vNew along the axis, and the new point on the new curve
+    const nx = P.sx(clampTo(vNew, d[0], d[1]));
+    const ay = H - M.b - 12;
+    if (Math.abs(nx - px) > 3) {
+      s += `<line class="step" x1="${px}" y1="${ay}" x2="${nx}" y2="${ay}" marker-end="${P.marker('next')}"/>`;
+    }
+    s += `<line class="guide" x1="${px}" x2="${px}" y1="${H - M.b}" y2="${py}"/>`;
+    const right = vNew >= v;
+    if (vNew >= d[0] && vNew <= d[1]) {
+      const ny = P.sy(LNew);
+      s += `<line class="faint" x1="${nx}" x2="${nx}" y1="${H - M.b}" y2="${ny}"/>`;
+      s += `<circle class="next" cx="${nx}" cy="${ny}" r="6"/>`;
+      const ty = Math.max(M.t + 12, Math.min(py, ny) - 34);
+      // beside the new point, or flush with the chart's edge when there is no room
+      const edge = right ? W - M.r - 4 : M.l + 4, room = Math.abs(edge - nx) > 240;
+      const at = room ? `x="${nx + (right ? 6 : -6)}" text-anchor="${right ? 'start' : 'end'}"` : `x="${edge}" text-anchor="${right ? 'end' : 'start'}"`;
+      s += `<text class="lbl-next halo" ${at} y="${ty}">${name}⁽ᵗ⁺¹⁾ = ${plain(vNew)}, L = ${plain(LNew)}</text>`;
+    } else {
+      s += `<text class="lbl-next halo" x="${nx + (right ? -4 : 4)}" y="${ay - 8}" text-anchor="${right ? 'end' : 'start'}">${name}⁽ᵗ⁺¹⁾ = ${plain(vNew)} (off chart)</text>`;
+    }
+    s += `<circle class="point" cx="${px}" cy="${py}" r="6"/>`;
+    // current-loss label on the side opposite to the step
+    const ly = Math.max(M.t + 12, Math.min(py, P.sy(LNew)) - 34);
+    s += `<text class="lbl-point halo" x="${px + (right ? -6 : 6)}" y="${ly}" text-anchor="${right ? 'end' : 'start'}">L = ${plain(L)}</text>`;
+    // slope label in the top corner where the loss is low
+    const at = grad > 0 ? `x="${M.l + 6}" text-anchor="start"` : `x="${W - M.r - 4}" text-anchor="end"`;
+    s += `<text class="lbl-tangent halo" ${at} y="${M.t + 14}">slope ∂L/∂${name} = ${plain(grad)}</text>`;
+    return s;
+  }
+
   function renderLoss() {
     const { w, b, x, xmin, xmax, eta, y, wspan, shade } = state;
-    if (state.follow) wCenter = w;
+    if (state.follow) { wCenter = w; bCenter = b; }
 
     const z = w * x + b;
     const yhat = sigmoid(z);
     const L = lossOf(z, y);
-    const grad = (yhat - y) * x;           // ∂L/∂w
-    const wNew = w - eta * grad;
-    const yhatNew = sigmoid(wNew * x + b);
-    const LNew = lossOf(wNew * x + b, y);
-    const wd = [wCenter - wspan, wCenter + wspan];
+    const { err, gw, gb, wNew, bNew } = gradientStep(state);
+    const LNew = lossOf(wNew * x + bNew, y);
+
+    // the two slices drawn in charts 2 and 3
+    const overW = { name: 'w', v: w, vNew: wNew, other: 'b', otherV: b, y, grad: gw,
+      z: v => v * x + b, zNew: v => v * x + bNew, d: [wCenter - wspan, wCenter + wspan] };
+    const overB = { name: 'b', v: b, vNew: bNew, other: 'w', otherV: w, y, grad: gb,
+      z: v => w * x + v, zNew: v => wNew * x + v, d: [bCenter - wspan, bCenter + wspan] };
 
     // ---------------- chart 1: logistic curve ----------------
     {
@@ -1204,130 +1347,71 @@
       \end{aligned}`);
     }
 
-    // ---------------- chart 2: p(y|x) as a function of w ----------------
-    {
-      // probability the model assigns to the true label: ŷ^y (1 − ŷ)^(1−y)
-      const prob = yh => (y === 1 ? yh : 1 - yh);
-      const pNow = prob(yhat), pNew = prob(yhatNew);
-      const P = makePlot(wd, [0, 1], 'w', 'p(y|x)', 'c2');
-      let s = P.s;
-      s += `<line class="faint" x1="${M.l}" x2="${W - M.r}" y1="${P.sy(1)}" y2="${P.sy(1)}"/>`;
-      s += `<text x="${W - M.r - 4}" y="${P.sy(1) + 14}" text-anchor="end">ideal p = 1</text>`;
-      s += `<path class="curve" d="${pathOf(v => prob(sigmoid(v * x + b)), wd[0], wd[1], P.sx, P.sy)}"/>`;
-      if (wNew >= wd[0] && wNew <= wd[1]) {
-        s += `<circle class="next" cx="${P.sx(wNew)}" cy="${P.sy(pNew)}" r="5"/>`;
-      }
-      if (w >= wd[0] && w <= wd[1]) {
-        const px = P.sx(w), py = P.sy(pNow);
-        s += `<line class="guide" x1="${px}" x2="${px}" y1="${H - M.b}" y2="${py}"/>`;
-        s += `<line class="guide" x1="${M.l}" x2="${px}" y1="${py}" y2="${py}"/>`;
-        s += `<circle class="point" cx="${px}" cy="${py}" r="6"/>`;
-        s += `<text class="lbl-point" x="${M.l + 6}" y="${py + (pNow > 0.85 ? 16 : -6)}">p = ${plain(pNow)}</text>`;
-        s += `<text class="lbl-point" x="${px + 8}" y="${H - M.b - 6}">w = ${plain(w)}</text>`;
-      }
-      $('chart-yhat').innerHTML = s;
+    // σ(z) as a function of w alone and of b alone, with the numbers of the sample
+    const sigW = String.raw`\sigma(${fmt(x)}\,w ${signed(b)})`;
+    const sigB = String.raw`\sigma(b ${signed(w * x)})`;
 
-      const sig = String.raw`\sigma(${fmt(x)}\,w ${signed(b)})`;
-      setTex('eq-yhat', String.raw`p(y|x) = \hat{y}^{\,y}\,(1 - \hat{y})^{1 - y}, \qquad \hat{y} = \sigma(w\,x + b)`);
-      setTex('eq-yhat-sample', String.raw`\begin{aligned}
-        \text{fixed:}\quad x = ${fmt(x)},\ b &= ${fmt(b)} \\[4pt]
+    // ---------------- chart 2: p(y|x) over w and over b ----------------
+    {
+      $('chart-prob-w').innerHTML = probSlice('c2w', overW);
+      $('chart-prob-b').innerHTML = probSlice('c2b', overB);
+
+      setTex('eq-prob', String.raw`p(y|x) = \hat{y}^{\,y}\,(1 - \hat{y})^{1 - y}, \qquad \hat{y} = \sigma(w\,x + b)`);
+      const pNow = y === 1 ? yhat : 1 - yhat;
+      const sample = (name, v, sig) => String.raw`\begin{aligned}
         y = ${y}:\quad p(${y}|x) &= ${y === 1 ? String.raw`\hat{y} = ${sig}` : String.raw`1 - \hat{y} = 1 - ${sig}`} \\[4pt]
-        w = ${fmt(w)}:\quad p(${y}|x) &= ${fmt(yhat)}^{${y}}\,(1 - ${fmt(yhat)})^{${1 - y}} = \mathbf{${fmt(pNow)}}
-      \end{aligned}`);
+        ${name} = ${fmt(v)}:\quad p(${y}|x) &= ${fmt(yhat)}^{${y}}\,(1 - ${fmt(yhat)})^{${1 - y}} = \mathbf{${fmt(pNow)}}
+      \end{aligned}`;
+      setTex('eq-prob-w', sample('w', w, sigW));
+      setTex('eq-prob-b', sample('b', b, sigB));
     }
 
-    // ---------------- chart 3: loss, tangent, arrows, step ----------------
+    // ---------------- chart 3: loss over w and over b, tangents, step ----------------
     {
-      const lossW = v => lossOf(v * x + b, y);
-      let lmax = 0;
-      for (let i = 0; i <= 200; i++) lmax = Math.max(lmax, lossW(wd[0] + (wd[1] - wd[0]) * i / 200));
-      lmax = Math.max(lmax * 1.1, 0.5);
-      const P = makePlot(wd, [0, lmax], 'w', 'L_CE(w)', 'c3');
-      let s = P.s;
-      s += `<path class="curve" ${P.clip} d="${pathOf(lossW, wd[0], wd[1], P.sx, P.sy)}"/>`;
-
-      const inRange = w >= wd[0] && w <= wd[1];
-      if (inRange) {
-        const px = P.sx(w), py = P.sy(L);
-
-        // tangent line L(w) + grad·(v − w)
-        const t0 = w - wspan * 0.45, t1 = w + wspan * 0.45;
-        s += `<line class="tangent" ${P.clip} x1="${P.sx(t0)}" y1="${P.sy(L + grad * (t0 - w))}" x2="${P.sx(t1)}" y2="${P.sy(L + grad * (t1 - w))}"/>`;
-
-        // arrows along the tangent, in screen space
-        if (Math.abs(grad) > 1e-9) {
-          let dx = P.sx(w + 1) - px, dy = P.sy(L + grad) - py;
-          const n = Math.hypot(dx, dy);
-          dx /= n; dy /= n;
-          const sg = Math.sign(grad);           // +w moves loss up when grad > 0
-          const len = 62, off = 9;
-          const ux = sg * dx, uy = sg * dy;      // direction of increasing loss
-          s += `<line class="arrow-up" x1="${px + ux * off}" y1="${py + uy * off}" x2="${px + ux * len}" y2="${py + uy * len}" marker-end="${P.marker('up')}"/>`;
-          s += `<line class="arrow-down" x1="${px - ux * off}" y1="${py - uy * off}" x2="${px - ux * len}" y2="${py - uy * len}" marker-end="${P.marker('down')}"/>`;
-          s += `<text class="lbl-up" x="${px + ux * (len + 10)}" y="${py + uy * (len + 10) - 4}" text-anchor="${ux > 0 ? 'start' : 'end'}">loss ↑</text>`;
-          s += `<text class="lbl-down" x="${px - ux * (len + 10)}" y="${py - uy * (len + 10) - 4}" text-anchor="${ux > 0 ? 'end' : 'start'}">loss ↓</text>`;
-        }
-
-        // gradient step: w → w_new along the w axis, and the new point on the curve
-        const nx = P.sx(clampTo(wNew, wd[0], wd[1]));
-        const ay = H - M.b - 12;
-        if (Math.abs(nx - px) > 3) {
-          s += `<line class="step" x1="${px}" y1="${ay}" x2="${nx}" y2="${ay}" marker-end="${P.marker('next')}"/>`;
-        }
-        s += `<line class="guide" x1="${px}" x2="${px}" y1="${H - M.b}" y2="${py}"/>`;
-        if (wNew >= wd[0] && wNew <= wd[1]) {
-          const ny = P.sy(LNew);
-          s += `<line class="faint" x1="${nx}" x2="${nx}" y1="${H - M.b}" y2="${ny}"/>`;
-          s += `<circle class="next-ghost" ${P.clip} cx="${nx}" cy="${P.sy(L + grad * (wNew - w))}" r="4"/>`;
-          s += `<circle class="next" cx="${nx}" cy="${ny}" r="6"/>`;
-          const ty = Math.max(M.t + 12, Math.min(py, ny) - 34);
-          s += `<text class="lbl-next" x="${nx + (wNew >= w ? 6 : -6)}" y="${ty}" text-anchor="${wNew >= w ? 'start' : 'end'}">w⁽ᵗ⁺¹⁾ = ${plain(wNew)}, L = ${plain(LNew)}</text>`;
-        } else {
-          s += `<text class="lbl-next" x="${nx + (wNew >= w ? -4 : 4)}" y="${ay - 8}" text-anchor="${wNew >= w ? 'end' : 'start'}">w⁽ᵗ⁺¹⁾ = ${plain(wNew)} (off chart)</text>`;
-        }
-        s += `<circle class="point" cx="${px}" cy="${py}" r="6"/>`;
-        // current-loss label on the side opposite to the step
-        const right = wNew >= w;
-        const ly = Math.max(M.t + 12, Math.min(py, P.sy(LNew)) - 34);
-        s += `<text class="lbl-point" x="${px + (right ? -6 : 6)}" y="${ly}" text-anchor="${right ? 'end' : 'start'}">L = ${plain(L)}</text>`;
-        s += `<text class="lbl-tangent" x="${W - M.r - 4}" y="${M.t + 14}" text-anchor="end">slope ∂L/∂w = ${plain(grad)}</text>`;
-      } else {
-        s += `<text x="${W / 2}" y="${M.t + 20}" text-anchor="middle">current w is outside the chart range</text>`;
-      }
-      $('chart-loss').innerHTML = s;
-
-      const lossSpecific = y === 1
-        ? String.raw`-\ln \hat{y} = -\ln \sigma(${fmt(x)}\,w ${signed(b)})`
-        : String.raw`-\ln (1 - \hat{y}) = -\ln \left(1 - \sigma(${fmt(x)}\,w ${signed(b)})\right)`;
-      const lossAtW = y === 1
-        ? String.raw`-\ln(${fmt(yhat)})`
-        : String.raw`-\ln(1 - ${fmt(yhat)})`;
+      // same vertical scale in both charts, so heights and slopes can be compared;
+      // the loss is convex, so its maximum over a range is at one of the ends
+      const ends = [overW, overB].flatMap(o => o.d.map(v => lossOf(o.z(v), y)));
+      const lmax = Math.max(1.1 * Math.max(...ends), 0.5);
+      $('chart-loss-w').innerHTML = lossSlice('c3w', { ...overW, lmax });
+      $('chart-loss-b').innerHTML = lossSlice('c3b', { ...overB, lmax });
 
       setTex('eq-loss', String.raw`L_{CE}(\hat{y}, y) = -\ln p(y|x) = -\left[\, y \ln \hat{y} + (1 - y) \ln (1 - \hat{y}) \,\right]`);
-      setTex('eq-loss-sample', String.raw`\begin{aligned}
-        y = ${y}:\quad L_{CE}(w) &= ${lossSpecific} \\[4pt]
-        L_{CE}(${fmt(w)}) &= ${lossAtW} = \mathbf{${fmt(L)}}
-      \end{aligned}`);
-      setTex('eq-deriv', String.raw`\frac{\partial L_{CE}}{\partial w} = (\hat{y} - y)\, x`);
-      setTex('eq-deriv-sample', String.raw`\begin{aligned}
-        \frac{\partial L_{CE}}{\partial w}\Big|_{w = ${fmt(w)}} &= (${fmt(yhat)} - ${y}) \cdot ${p(x)} = \mathbf{${fmt(grad)}} \\[4pt]
-        \text{tangent: } L &\approx ${fmt(L)} ${signed(grad)}\,(w - ${p(w)})
-      \end{aligned}`);
-      setTex('eq-step', String.raw`\begin{aligned}
-        w^{t+1} &= w^t - \eta\, \frac{\partial L_{CE}}{\partial w} = w^t - \eta\,(\hat{y} - y)\,x \\[4pt]
-        &= ${fmt(w)} - ${fmt(eta)} \cdot ${p(grad)} = \mathbf{${fmt(wNew)}} \\[4pt]
-        L_{CE}(w^{t+1}) &= ${fmt(LNew)} \qquad (\Delta L = ${fmt(LNew - L)})
-      \end{aligned}`);
+      const lossAt = y === 1 ? String.raw`-\ln(${fmt(yhat)})` : String.raw`-\ln(1 - ${fmt(yhat)})`;
+      const loss = (name, v, sig) => String.raw`\begin{aligned}
+        L_{CE}(${name}) &= ${y === 1 ? String.raw`-\ln ${sig}` : String.raw`-\ln \left(1 - ${sig}\right)`} \\[4pt]
+        L_{CE}(${fmt(v)}) &= ${lossAt} = \mathbf{${fmt(L)}}
+      \end{aligned}`;
+      setTex('eq-loss-w', loss('w', w, sigW));
+      setTex('eq-loss-b', loss('b', b, sigB));
+
+      // ∂L/∂b is ∂L/∂w with the constant input 1 in the place of x
+      const deriv = (name, v, input, inputV, g) => String.raw`\begin{aligned}
+        \frac{\partial L_{CE}}{\partial ${name}} &= (\hat{y} - y) \cdot ${input} \\[4pt]
+        &= (${fmt(yhat)} - ${y}) \cdot ${p(inputV)} = \mathbf{${fmt(g)}} \\[4pt]
+        \text{tangent: } L &\approx ${fmt(L)} ${signed(g)}\,(${name} - ${p(v)})
+      \end{aligned}`;
+      setTex('eq-deriv-w', deriv('w', w, 'x', x, gw));
+      setTex('eq-deriv-b', deriv('b', b, '1', 1, gb));
+
+      const step = (name, v, g, vNew) => String.raw`\begin{aligned}
+        ${name}^{t+1} &= ${name}^t - \eta\, \frac{\partial L_{CE}}{\partial ${name}} \\[4pt]
+        &= ${fmt(v)} - ${fmt(eta)} \cdot ${p(g)} = \mathbf{${fmt(vNew)}}
+      \end{aligned}`;
+      setTex('eq-step-w', step('w', w, gw, wNew));
+      setTex('eq-step-b', step('b', b, gb, bNew));
+      setTex('eq-step-loss', String.raw`L_{CE}(w^{t+1}, b^{t+1}) = ${fmt(LNew)} \qquad (\Delta L = ${fmt(LNew - L)})`);
 
       let note;
-      if (Math.abs(grad) < 1e-9) {
-        note = 'The slope is zero: the loss is flat at this w, so gradient descent does not move.';
+      if (Math.abs(err) < 1e-9) {
+        note = 'The error ŷ − y is practically zero: the loss is flat in both directions, so gradient descent does not move.';
       } else {
-        const dir = grad < 0 ? 'increasing' : 'decreasing';
-        note = `The slope is ${grad < 0 ? 'negative' : 'positive'}, so the loss <b class="down">decreases</b> by ${dir} w ` +
-          `and <b class="up">increases</b> in the opposite direction. The step moves against the slope by ` +
-          `η·|∂L/∂w| = ${plain(Math.abs(eta * grad))}, reaching <b class="next">w<sup>t+1</sup> = ${plain(wNew)}</b>.`;
-        if (LNew > L) note += ' The learning rate is too large here: the step overshoots and the loss goes up.';
+        const move = (name, g, vNew) => Math.abs(g) < 1e-9
+          ? `${name} stays at ${plain(vNew)}`
+          : `${name} ${g < 0 ? 'increases' : 'decreases'} by ${plain(Math.abs(eta * g))} to <b class="next">${name}<sup>t+1</sup> = ${plain(vNew)}</b>`;
+        note = `Both derivatives share the error ŷ − y = ${plain(err)}: the weight multiplies it by its input x, ` +
+          `the bias by its constant input 1. Each parameter moves against its own slope, where the loss <b class="down">decreases</b>: ` +
+          `${move('w', gw, wNew)}, and ${move('b', gb, bNew)}.`;
+        if (Math.abs(x) < 1e-9) note += ' With x = 0 the weight has no effect on ŷ, so only the bias can learn from this sample.';
       }
       $('step-note').innerHTML = note;
     }
@@ -1637,8 +1721,9 @@
   }
 
   $('step-btn').addEventListener('click', () => {
-    const grad = (sigmoid(state.w * state.x + state.b) - state.y) * state.x;
-    state.w = Number((state.w - state.eta * grad).toFixed(6));
+    const { wNew, bNew } = gradientStep(state);
+    state.w = Number(wNew.toFixed(6));
+    state.b = Number(bNew.toFixed(6));
     syncInputs();
     update();
   });
@@ -1647,6 +1732,7 @@
     btn.addEventListener('click', () => {
       for (const k of btn.dataset.reset.split(' ')) state[k] = DEFAULTS[k];
       wCenter = state.w;
+      bCenter = state.b;
       texCache.clear();
       syncInputs();
       update();
