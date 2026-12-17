@@ -30,7 +30,9 @@ const vocabulary = [
 ];
 ```
 
-Represent each input word as an eight-dimensional one-hot vector.
+The user can train on the complete vocabulary or on a **four-word training set**: north, south, east, and west. Let \(n\) be the number of words in the selected training set (8 or 4). The network is built for that set, so it has \(n\) inputs, and the autoencoder also has \(n\) outputs. The dimensions below are given for \(n=8\) unless stated otherwise.
+
+Represent each input word as an \(n\)-dimensional one-hot vector.
 
 For example:
 
@@ -42,7 +44,9 @@ east       [0,0,1,0,0,0,0,0]
 southwest  [0,0,0,0,0,0,0,1]
 ```
 
-Each training example consists of a word and its target output. The dataset contains eight examples, one per word.
+With the four-word training set, north is `[1,0,0,0]`.
+
+Each training example consists of a word and its target output. The dataset contains one example per word in the training set.
 
 All three modes must use the same vocabulary, the same two-dimensional bottleneck, and the same general encoder–decoder architecture.
 
@@ -77,10 +81,10 @@ Use the following layers:
 | Layer | Input dimensions | Output dimensions | Operation |
 |---|---:|---:|---|
 | Input | — | 8 | One-hot word |
-| Encoder | 8 | 2 | Dense + tanh |
+| Encoder | 8 | 2 | Dense + tanh, or linear |
 | Decoder | 2 | 8 | Dense + softmax |
 
-The output is a probability distribution over the eight words.
+The output is a probability distribution over the words in the training set: eight, or four with the four-word set.
 
 For example, the network should learn to reconstruct `north` when the input is `north`.
 
@@ -185,6 +189,8 @@ y_{p,j}\log(\hat{y}_{p,j})
 This is the sum of two categorical cross-entropy losses.
 
 **Expected result:** The network learns to map each word to its corresponding symbol sequence through the two-dimensional bottleneck.
+
+The symbol alphabet does not depend on the training set. The decoder keeps all 16 outputs with the four-word set, although its targets use only seven of them.
 
 This is a word-to-symbol translator, not a natural-language machine translation system.
 
@@ -317,16 +323,24 @@ Do not use TensorFlow.js, Brain.js, or other neural network libraries. The purpo
 
 ### Encoder
 
-For input vector \(\mathbf{x}\):
+The user selects one of two encoders. Each has its own trained model.
+
+**tanh + bias.** The embedding is the activation of the hidden layer:
 
 \[
 \mathbf{z}=\tanh(W_e\mathbf{x}+\mathbf{b}_e)
 \]
 
-Dimensions:
+**Linear.** There is no bias or activation function. Because \(\mathbf{x}\) is one-hot, the embedding is the word's column of \(W_e\), as in word2vec's input vectors:
 
 \[
-W_e\in\mathbb{R}^{2\times8},
+\mathbf{z}=W_e\mathbf{x}
+\]
+
+Dimensions, for a training set of \(n\) words (\(\mathbf{b}_e\) exists only in the tanh + bias encoder):
+
+\[
+W_e\in\mathbb{R}^{2\times n},
 \qquad
 \mathbf{b}_e\in\mathbb{R}^{2}
 \]
@@ -339,7 +353,7 @@ The latent representation is:
 
 ### Decoder
 
-For latent vector \(\mathbf{z}\):
+The decoder has a bias with both encoders. For latent vector \(\mathbf{z}\):
 
 \[
 \mathbf{a}=W_d\mathbf{z}+\mathbf{b}_d
@@ -349,7 +363,7 @@ The decoder's output activation depends on the selected mode:
 
 | Mode | Decoder output size | Activation |
 |---|---:|---|
-| Word autoencoder | 8 | Softmax |
+| Word autoencoder | \(n\) | Softmax |
 | Symbol translator | 16, reshaped into 2 × 8 | Two independent softmax functions |
 | Image translator | 9 | Sigmoid |
 
@@ -373,7 +387,7 @@ Implement:
 - Loss calculation.
 - Backpropagation.
 - Gradient descent.
-- A training loop over all eight examples.
+- A training loop over all examples in the training set.
 
 Use a configurable learning rate and number of epochs.
 
@@ -381,7 +395,7 @@ Default values can be:
 
 - Learning rate: 0.05.
 - Epochs per training batch: 100.
-- Batch strategy: full-batch gradient descent over all eight examples.
+- Batch strategy: full-batch gradient descent over all examples in the training set.
 
 The implementation should calculate gradients for every trainable weight and bias.
 
@@ -407,13 +421,13 @@ Changing the mode must change the decoder, target representation, loss function,
 
 Each mode should have a short description of its learning objective.
 
-**Important:** Each mode maintains its own model parameters. Switching modes must not silently reuse weights trained for a different output task.
+**Important:** Each combination of mode, training set, and encoder maintains its own model parameters. Switching any of them must not silently reuse weights trained for a different output task.
 
 Provide a clear indication of whether the selected model is untrained, training, or trained.
 
 ### B. Vocabulary and training examples
 
-Display all eight words in a table.
+Display all words of the training set in a table.
 
 The table should contain:
 
@@ -440,10 +454,12 @@ For the image mode, display the target and reconstructed image as actual 3 × 3 
 Provide these controls:
 
 - **Train:** run the configured number of epochs.
-- **Step:** perform one training update using all eight examples.
+- **Step:** perform one training update using all examples in the training set.
 - **Reset:** reinitialize the selected model.
 - **Learning rate:** numerical input or slider.
 - **Epochs:** number of epochs for the Train action.
+- **Training set:** all eight words, or north, south, east, and west.
+- **Encoder:** tanh + bias, or linear.
 - **Random seed:** integer input for reproducibility.
 
 Also provide a training-loss chart that updates during training.
@@ -501,6 +517,15 @@ Allow students to select a word and inspect:
 
 Where practical, provide a matrix inspector showing the weights of the encoder and decoder.
 
+#### Bias display
+
+Two independent options control how the bias is displayed. They never change the calculations:
+
+- **Show bias** draws or hides a constant **+1** node, with its connections, in each layer that feeds a layer with a bias.
+- **Bias** in the parameter matrices shows it as a separate vector, or as the first weight of each row, \(w_0\), which multiplies a constant input of 1.
+
+With the linear encoder, only the decoder has a bias to display.
+
 For the selected word, explain that the encoder extracts the corresponding column of \(W_e\), because the input is one-hot.
 
 This is an especially useful connection between the mathematical representation and the actual implementation.
@@ -513,7 +538,7 @@ This is the central visualization of the application.
 
 Display an interactive two-dimensional scatter plot with axes \(z_1\) and \(z_2\).
 
-Plot one point for each of the eight words, using the coordinates produced by the encoder.
+Plot one point for each word in the training set, using the coordinates produced by the encoder.
 
 Label each point with its word.
 
@@ -528,7 +553,7 @@ The chart should support:
 - Highlighting the selected point.
 - Showing the word associated with each point.
 - Updating automatically after training.
-- Displaying all eight words simultaneously.
+- Displaying all words of the training set simultaneously.
 
 Use SVG or Canvas with plain JavaScript. An external plotting library is not necessary.
 
@@ -576,7 +601,7 @@ Display:
 
 - Input word.
 - Reconstructed word.
-- Probability assigned to each of the eight possible words.
+- Probability assigned to each word in the training set.
 - Whether the reconstruction is correct.
 
 For example:
@@ -651,13 +676,13 @@ Display a summary of the model's performance:
 
 | Metric | Autoencoder | Symbol translator | Image translator |
 |---|---|---|---|
-| Exact-match accuracy | Correct words / 8 | Correct strings / 8 | Exact images / 8 |
+| Exact-match accuracy | Correct words / \(n\) | Correct strings / \(n\) | Exact images / \(n\) |
 | Training loss | Cross-entropy | Sum of character losses | Binary cross-entropy |
 | Additional metric | — | Character accuracy | Pixel accuracy |
 
-These metrics should be calculated from actual predictions on the eight training examples.
+These metrics should be calculated from actual predictions on the examples of the training set.
 
-Label them **training performance**, not test performance: all eight examples are used for training, so these results do not measure generalization to unseen words.
+Label them **training performance**, not test performance: all examples are used for training, so these results do not measure generalization to unseen words.
 
 The application should not automatically declare a model successful merely because it has completed the requested number of epochs. Show the actual loss and predictions.
 
@@ -700,8 +725,8 @@ These modules should be implemented only as needed; do not introduce unnecessary
 3. Do not require a backend or an Internet connection to run the application.
 4. Do not use a build system or package manager unless genuinely necessary.
 5. Keep the implementation small enough for students to inspect.
-6. Use the same encoder architecture in all three modes.
-7. Keep separate model parameters for each mode.
+6. Offer the same encoder options in all three modes.
+7. Keep separate model parameters for each combination of mode, training set, and encoder.
 8. Use a fixed vocabulary and exact target mappings.
 9. Make all displayed values and charts reflect actual model calculations.
 10. Ensure the interface works on standard desktop browsers.
@@ -714,10 +739,10 @@ Ask Codex to verify the following before considering the implementation complete
 
 **A. Matrix dimensions**
 
-The encoder must always have:
+For a training set of \(n\) words (8 or 4), the encoder must have:
 
 \[
-W_e\in\mathbb{R}^{2\times8}
+W_e\in\mathbb{R}^{2\times n}
 \]
 
 The decoder must have:
@@ -725,11 +750,13 @@ The decoder must have:
 \[
 W_d\in
 \begin{cases}
-\mathbb{R}^{8\times2} & \text{Autoencoder}\\
+\mathbb{R}^{n\times2} & \text{Autoencoder}\\
 \mathbb{R}^{16\times2} & \text{Symbol translator}\\
 \mathbb{R}^{9\times2} & \text{Image translator}
 \end{cases}
 \]
+
+When the bias is displayed as \(w_0\), each displayed matrix that has a bias gains one column.
 
 **B. Training targets**
 
@@ -741,13 +768,13 @@ Check the derivatives for tanh, softmax, sigmoid, and the selected loss function
 
 **D. Finite-difference gradient test**
 
-Implement a small numerical gradient check for selected weights. Compare the analytical gradients from backpropagation with numerical approximations.
+Implement a small numerical gradient check for the weights and biases, with both encoders and both training sets. Compare the analytical gradients from backpropagation with numerical approximations.
 
 This is particularly valuable because an incorrect gradient can make the application appear to work while preventing the network from learning properly.
 
 **E. Reproducibility**
 
-The same mode, seed, initialization, training settings, and dataset should produce the same results.
+The same mode, encoder, seed, initialization, training settings, and dataset should produce the same results.
 
 **F. Output consistency**
 
@@ -760,14 +787,17 @@ The displayed embeddings must be generated by the encoder, and the displayed pre
 The implementation is complete when all of the following work:
 
 - [ ] The user can switch among the three modes.
-- [ ] Each mode uses the exact eight-word vocabulary.
+- [ ] Each mode uses the exact eight-word vocabulary, or its first four words.
+- [ ] With four words, every task has four inputs and the autoencoder has four outputs, in the model and everywhere it is displayed.
+- [ ] The user can choose the tanh + bias or the linear encoder; with the linear one, each embedding equals its column of \(W_e\).
+- [ ] The bias can be shown or hidden in the network diagram, and shown separately or as \(w_0\) in the matrices, without changing any result.
 - [ ] The autoencoder reconstructs words from their embeddings.
 - [ ] The symbol translator learns the specified two-character mappings.
 - [ ] The image translator learns the specified 3 × 3 images.
 - [ ] Training updates the model parameters and loss.
 - [ ] Step performs a single full-batch gradient update.
 - [ ] Reset restores the model to its seeded initialization.
-- [ ] The two-dimensional latent-space chart displays all eight actual embeddings.
+- [ ] The two-dimensional latent-space chart displays the actual embeddings of all words in the training set.
 - [ ] Selecting a point identifies the corresponding word.
 - [ ] The network inspector displays actual intermediate values.
 - [ ] The output panel displays actual predictions.

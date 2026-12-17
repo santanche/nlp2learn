@@ -6,6 +6,6 @@ Lab.imagePatterns = [
   ["***", "_*_", "___"], ["___", "_*_", "***"], ["__*", "_**", "__*"], ["*__", "**_", "*__"],
   ["_**", "_**", "___"], ["**_", "**_", "___"], ["___", "_**", "_**"], ["___", "**_", "**_"]
 ];
-Lab.oneHotInputs = Lab.words.map((_, index) => Lab.words.map((__, i) => +(i === index)));
 Lab.imageTargets = Lab.imagePatterns.map(rows => rows.join("").split("").map(pixel => +(pixel === "*")));
-Lab.trainingIndices = Lab.words.map((_, index) => index);
+// Vocabulary (positions in Lab.words) of each training set; it defines how many inputs a network has.
+Lab.trainingSets = { all: Lab.words.map((_, index) => index), cardinal: [0, 1, 2, 3] };

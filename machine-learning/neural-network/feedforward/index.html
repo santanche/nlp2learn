@@ -25,9 +25,10 @@
   </section>
 
   <section class="panel control-panel">
-    <div class="section-heading"><div><h2>Training controls</h2><p class="muted" id="training-description">Full-batch gradient descent updates all eight examples together.</p></div><div class="buttons"><button id="train-btn">Train</button><button id="step-btn" class="secondary">Step</button><button id="reset-btn" class="secondary">Reset</button></div></div>
+    <div class="section-heading"><div><h2>Training controls</h2><p class="muted" id="training-description">Full-batch gradient descent updates all examples together.</p></div><div class="buttons"><button id="train-btn">Train</button><button id="step-btn" class="secondary">Step</button><button id="reset-btn" class="secondary">Reset</button></div></div>
     <div class="settings">
       <label>Training set<select id="dataset"><option value="all">All eight words</option><option value="cardinal">Four words: N, S, E, W</option></select></label>
+      <label>Encoder<select id="encoder-type"><option value="tanh">tanh + bias</option><option value="linear">Linear (embedding = weights)</option></select></label>
       <label>Learning rate<input id="learning-rate" type="number" min="0.0001" max="2" step="0.01" value="0.05"></label>
       <label>Epochs per Train<input id="epochs" type="number" min="1" max="10000" step="10" value="100"></label>
       <label>Random seed<input id="seed" type="number" step="1" value="7"></label>
@@ -44,7 +45,7 @@
       <p class="fine-print">Training performance is measured on the examples shown in the selected training set.</p>
     </section>
     <section class="panel scatter-panel">
-      <div class="section-heading"><div><h2>Latent space</h2><p class="muted">The encoder maps every word to two coordinates.</p></div><span id="selected-coords" class="coord-badge">Select a word</span></div>
+      <div class="section-heading"><div><h2>Latent space</h2><p class="muted">The encoder maps every word to two coordinates. <span id="encoder-description"></span></p></div><span id="selected-coords" class="coord-badge">Select a word</span></div>
       <svg id="latent-chart" viewBox="0 0 680 430" role="img" aria-label="Interactive two-dimensional latent space"></svg>
       <p class="note">Each point represents a word's learned two-dimensional embedding. The neural network adjusts these coordinates during training to improve its predictions. Nearby points are geometrically similar, but their proximity does not necessarily imply linguistic or semantic similarity.</p>
       <p class="note">Click an empty location to decode that coordinate. It may produce an output that does not correspond to any training example.</p>
@@ -52,13 +53,13 @@
     </section>
 
     <section class="panel inspector-panel">
-      <div class="section-heading"><div><h2>Network inspector</h2><p class="muted">Input 8 → encoder 2 → mode-specific decoder</p></div></div>
+      <div class="section-heading"><div><h2>Network inspector</h2><p class="muted" id="inspector-summary"></p></div></div>
       <div id="architecture" class="architecture"></div>
       <div class="network-diagram-wrap">
-        <div class="diagram-heading"><div><h3>Live inference path</h3><p class="muted">Node fill shows activation; connection width and opacity show weighted contribution.</p></div><div class="diagram-legend"><span><i class="positive"></i>positive</span><span><i class="negative"></i>negative</span></div></div>
+        <div class="diagram-heading"><div><h3>Live inference path</h3><p class="muted">Node fill shows activation; connection width and opacity show weighted contribution.</p></div><div class="diagram-legend"><label class="diagram-option"><input id="bias-diagram-toggle" type="checkbox" checked> Show bias</label><span><i class="positive"></i>positive</span><span><i class="negative"></i>negative</span></div></div>
         <svg id="network-diagram" viewBox="0 0 1060 610" role="img" aria-label="Neural network layer activations and weighted connections"></svg>
       </div>
-      <div class="inspector-weights"><h3>Parameter matrices</h3><div id="weight-inspector"></div></div>
+      <div class="inspector-weights"><div class="diagram-heading"><h3>Parameter matrices</h3><label class="diagram-option">Bias <select id="bias-matrix-format"><option value="separate">Separate vector</option><option value="w0">First weight (w₀)</option></select></label></div><div id="weight-inspector"></div></div>
     </section>
 
   <div class="main-grid">
@@ -76,7 +77,7 @@
     </section>
   </div>
   </div>
-  <footer>Vanilla JavaScript · encoder: 8 → 2 with tanh · no external libraries</footer>
+  <footer>Vanilla JavaScript · two-dimensional embeddings · no external libraries</footer>
 </main>
 <script src="js/vocabulary.js"></script>
 <script src="js/modes.js"></script>
