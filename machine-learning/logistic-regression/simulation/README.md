@@ -161,6 +161,24 @@ principle as tab 2.
 
 The equations panel shows Σ (z = Σ wᵢxᵢ + b) and σ (a = σ(z)) with numbers.
 
+### 1.5 Suggested activities
+
+Start each one from the default values (**Reset** in the tab).
+
+1. **Move the boundary** (tab 1). Set b to −3: the one-input boundary moves to
+   x = −b/w = 3. Now set w to 2: it moves to x = 1.5 and the sigmoid gets
+   steeper. Then make w negative and check which side is predicted true.
+2. **Find the boundary from z** (tab 2, two inputs). Hover chart b at z = 0 and
+   look at the line drawn on a and c. Every (x₁, x₂) on it gives ŷ = 0.5.
+3. **Compare two labels** (tab 3). With y = 1, one gradient step takes w from 1 to
+   1.137 and b from 0 to 0.091. Reset, choose y = 0 and repeat: w falls to 0.387
+   and b to −0.409. The step is larger because the model gave only 0.182 to the
+   true label.
+4. **Turn the input off** (tab 3). Set x to 0 and take a step: b goes from 0 to
+   0.25, but w does not change, because ∂L/∂w = (ŷ − y)·x.
+5. **Add an input** (tab 4). Switch between one and two inputs. The chart of Σ
+   changes from a line to a plane, and the chart of σ stays the same.
+
 ---
 
 ## 2. Features shared by the tabs

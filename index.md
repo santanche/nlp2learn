@@ -15,6 +15,9 @@ class.
 
 ## Laboratories & projects
 
+- 🎛️ **[Machine Learning Visual Simulators]({{ "/machine-learning/" | relative_url }})**
+  — three interactive simulators, from logistic regression to a neural
+  network that learns embeddings.
 - 📚 **[Case Teaching data](https://github.com/santanche/nlp2learn/tree/main/data/case-teaching-cabot)**
   — historical case-teaching corpus (Cabot), extracted text and metadata
   used for information extraction exercises.
