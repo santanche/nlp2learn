@@ -1,7 +1,7 @@
 # Machine Learning Visual Simulators
 
-Three interactive simulators that go from a single logistic regression to a
-neural network that learns embeddings. They run in the browser, with nothing to
+Four interactive simulators that go from a single logistic regression to a
+neural network that learns embeddings, and to how such a network learns. They run in the browser, with nothing to
 install: change a weight, a bias or an input and see the effect on the charts.
 
 Each one builds on the previous, so the suggested order is the one below.
@@ -36,3 +36,13 @@ Train a small network that represents each direction word (north, south,
 northeast...) with only two numbers, its embedding. Choose what the network must
 produce from them (the same word, a pair of symbols or a 3 × 3 image) and watch
 the embeddings move as it learns.
+
+## 4. From Computation Graphs to Backpropagation
+
+**[▶ Open the simulator](https://santanche.github.io/nlp2learn/machine-learning/neural-network/learning/)**
+· [Documentation](https://github.com/santanche/nlp2learn/blob/main/machine-learning/neural-network/learning/README.md)
+
+See how a network finds out which weights to change, and by how much. Start with
+small computation graphs, in five levels: compute the values forward and the
+derivatives backward. Then apply the same procedure to a chain of neurons and to
+a two-layer network, until every weight has its derivative and can be updated.

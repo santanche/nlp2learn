@@ -1,0 +1,1677 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>From Computation Graphs to Backpropagation</title>
+  <script>
+    window.MathJax = {
+      loader: { load: ['input/tex', 'output/svg'] },
+      options: { enableAssistiveMml: false },
+      svg: { fontCache: 'none' },
+      startup: { typeset: false }
+    };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+  <style>
+    :root {
+      --bg: #f7f8fb;
+      --panel: #ffffff;
+      --ink: #1f2937;
+      --muted: #667085;
+      --line: #d9dee8;
+      --grid: #edf0f5;
+      --accent: #0f766e;
+      --fwd: #2563eb;        /* forward pass: values */
+      --bwd: #dc2626;        /* backward pass: derivatives */
+      --nudge: #7c3aed;      /* a small change and what it causes */
+      --pos: #0891b2;        /* positive weight or derivative */
+      --neg: #d97706;        /* negative weight or derivative */
+      --idle: #b4bdcb;
+      --node: #f3f5f9;
+      --row-sel: #e6f4f1;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #0f1419;
+        --panel: #182029;
+        --ink: #e5e7eb;
+        --muted: #9aa4b2;
+        --line: #2d3946;
+        --grid: #212b36;
+        --accent: #2dd4bf;
+        --fwd: #60a5fa;
+        --bwd: #f87171;
+        --nudge: #a78bfa;
+        --pos: #22d3ee;
+        --neg: #fbbf24;
+        --idle: #4a5768;
+        --node: #212b36;
+        --row-sel: #17363a;
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+    }
+
+    main {
+      width: min(1240px, calc(100vw - 32px));
+      margin: 0 auto;
+      padding: 24px 0 40px;
+    }
+
+    h1 { margin: 0 0 14px; font-size: 1.5rem; }
+    h2 { margin: 0 0 10px; font-size: 1.05rem; }
+    h3 { margin: 14px 0 4px; font-size: .85rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    h3:first-child { margin-top: 0; }
+    h3 i { font-style: normal; text-transform: none; }
+    .subtitle { margin: 0 0 16px; color: var(--muted); line-height: 1.45; }
+    [hidden] { display: none !important; }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 16px;
+      min-width: 0;
+    }
+
+    /* ---------- tabs ---------- */
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 16px;
+    }
+    .tabs button.tab {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-bottom: none;
+      border-radius: 8px 8px 0 0;
+      padding: 9px 16px;
+      margin-bottom: -1px;
+    }
+    .tabs button.tab:hover { color: var(--ink); }
+    .tabs button.tab[aria-selected="true"] {
+      background: var(--panel);
+      color: var(--ink);
+      border-color: var(--line);
+      border-bottom: 1px solid var(--panel);
+    }
+
+    /* ---------- levels ---------- */
+    .levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+    .levels button {
+      display: block;
+      text-align: left;
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-weight: 500;
+    }
+    .levels button:hover { border-color: var(--accent); }
+    .levels button[aria-pressed="true"] { border-color: var(--accent); background: var(--row-sel); }
+    .levels small { display: block; color: var(--muted); font-size: .78rem; }
+    .levels b { display: block; margin: 2px 0; }
+
+    /* ---------- controls ---------- */
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px 22px;
+      align-items: end;
+    }
+    .control label {
+      display: flex;
+      justify-content: space-between;
+      font-size: .85rem;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    .control label span { color: var(--muted); font-weight: 400; }
+    .control .row { display: flex; gap: 8px; align-items: center; }
+    input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+    input[type=number], select {
+      width: 84px;
+      padding: 4px 6px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--ink);
+      font: inherit;
+      font-size: .9rem;
+    }
+    select { width: 100%; }
+    select.inline { width: auto; }
+    .check { display: flex; gap: 6px; align-items: center; font-size: .88rem; }
+    .check input { accent-color: var(--accent); }
+
+    .buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    button {
+      padding: 7px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: var(--panel);
+      font: inherit;
+      font-size: .9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary { background: transparent; color: var(--accent); }
+    button:disabled { opacity: .4; cursor: default; }
+    button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .seg { display: inline-flex; }
+    .seg button { background: transparent; color: var(--accent); border-radius: 0; }
+    .seg button:first-child { border-radius: 6px 0 0 6px; }
+    .seg button:last-child { border-radius: 0 6px 6px 0; border-left: none; }
+    .seg button[aria-pressed="true"] { background: var(--accent); color: var(--panel); }
+
+    /* ---------- grids ---------- */
+    .pair-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 16px;
+      align-items: stretch;
+    }
+    .pair-grid > .panel { margin-bottom: 0; }
+    .explain {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 22px;
+      margin-top: 14px;
+      align-items: start;
+    }
+    @media (max-width: 900px) { .pair-grid, .explain { grid-template-columns: minmax(0, 1fr); } }
+
+    /* ---------- tables ---------- */
+    .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: .88rem; font-variant-numeric: tabular-nums; }
+    th, td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--grid); }
+    th { color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); }
+    th:first-child, td:first-child { text-align: left; }
+    tbody tr:last-child td, tfoot td { border-bottom: none; }
+    tfoot td { border-top: 1px solid var(--line); font-weight: 700; }
+    tbody tr.pick { cursor: pointer; }
+    tbody tr.pick:hover { background: var(--grid); }
+    tbody tr.sel { background: var(--row-sel); font-weight: 700; }
+    td.pending { color: var(--muted); }
+    td.fwd, .t-fwd { color: var(--fwd); }
+    td.bwd, .t-bwd { color: var(--bwd); }
+    td.nudge, .t-nudge { color: var(--nudge); }
+    sub, sup { line-height: 0; }
+
+    /* ---------- charts and diagrams ---------- */
+    svg.chart, svg.graph { width: 100%; height: auto; display: block; }
+    svg.chart text { font-size: 13px; fill: var(--muted); font-family: inherit; }
+    svg.graph text { fill: var(--ink); font-family: inherit; font-size: 16px; }
+    .axis { stroke: var(--muted); stroke-width: 1; }
+    .gridline { stroke: var(--grid); stroke-width: 1; }
+    svg.chart .axis-title { fill: var(--ink); font-weight: 600; }
+    .curve { fill: none; stroke-width: 2.5; }
+    .halo { paint-order: stroke; stroke: var(--panel); stroke-width: 5px; stroke-linejoin: round; }
+
+    /* narrow screens: diagrams keep a readable size and scroll sideways */
+    .svg-wrap { overflow-x: auto; }
+    @media (max-width: 700px) { .svg-wrap svg.graph { min-width: 720px; } .svg-wrap #c-svg { min-width: 520px; } .stepbar .chips { flex-basis: 100%; } }
+
+    .g-node { fill: var(--node); stroke: var(--idle); stroke-width: 2.5; }
+    .g-node.f { stroke: var(--fwd); }
+    .g-node.b { stroke: var(--bwd); }
+    .g-node.now { stroke-width: 5; }
+    .g-node.n { stroke: var(--nudge); }
+    .g-node.dashed { stroke-dasharray: 7 5; }
+    svg.graph .g-label { font-size: 23px; text-anchor: middle; }
+    svg.graph .g-val { font-weight: 700; fill: var(--fwd); text-anchor: middle; }
+    svg.graph .g-grad { font-weight: 600; fill: var(--bwd); }
+    .g-edge { fill: none; stroke: var(--idle); stroke-width: 2.5; }
+    .g-edge.f { stroke: var(--fwd); }
+    .g-edge.b { stroke: var(--bwd); }
+    .g-edge.n { stroke: var(--nudge); stroke-width: 4; }
+    .badge rect { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+    svg.graph .badge text { font-size: 14px; font-weight: 600; text-anchor: middle; }
+    .badge { cursor: pointer; }
+    .hit { stroke: transparent; stroke-width: 14; cursor: pointer; }
+
+    /* dials of stage 1 */
+    .dial line { stroke: var(--muted); stroke-width: 1.5; }
+    .dial .sweep { fill: var(--nudge); opacity: .35; }
+    .dial .dot { fill: var(--idle); }
+    .dial.on .dot { fill: var(--nudge); }
+    .dial.src line { stroke: var(--nudge); stroke-width: 2.2; }
+    svg.graph .g-val.moving { fill: var(--nudge); }
+    .g-pick { cursor: pointer; }
+    .wiggle { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-top: 12px; }
+    .wiggle .controls { align-items: center; }
+    .sens { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+    .sens i { height: 9px; border-radius: 3px; background: var(--bwd); opacity: .75; }
+    .sens span { min-width: 46px; }
+    tr.group td { color: var(--muted); font-size: .8rem; padding: 4px 10px; background: var(--bg); }
+
+    /* stage 1, graph beside the derivatives */
+    #p-meaning { container-type: inline-size; }
+    @container (max-width: 720px) { #g-charts { grid-template-columns: minmax(0, 1fr); } }
+    @media (min-width: 1000px) {
+      main.wide { width: min(1800px, calc(100vw - 32px)); }
+      #g-board.side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+      #g-board.side .explain { grid-template-columns: minmax(0, 1fr); }
+      #g-board.side th, #g-board.side td { padding: 6px 7px; }
+      #g-board.side svg.chart text { font-size: 15px; }
+    }
+
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .8rem; color: var(--muted); margin-top: 6px; }
+    .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
+    .legend i.dot { width: 9px; height: 9px; border-radius: 50%; }
+    .legend i.dash { background: none !important; border-top: 2px dashed; height: 0; border-radius: 0; }
+
+    /* ---------- steps ---------- */
+    .graph-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline; }
+    .pass { font-weight: 700; font-size: 1.05rem; }
+    .pass.f { color: var(--fwd); }
+    .pass.b { color: var(--bwd); }
+    .pass.u { color: var(--accent); }
+    .stepbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; align-items: center; }
+    .chips > span { font-size: .78rem; font-weight: 700; margin: 0 2px 0 6px; }
+    .chip {
+      padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line);
+      font-size: .8rem; color: var(--muted); background: var(--bg); font-weight: 500;
+    }
+    .chip.done { color: var(--ink); }
+    .chip.now { font-weight: 700; }
+    .chip.now.f { border-color: var(--fwd); color: var(--fwd); }
+    .chip.now.b { border-color: var(--bwd); color: var(--bwd); }
+    .chip.now.u { border-color: var(--accent); color: var(--accent); }
+
+    .quiz { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 8px; }
+    .quiz label { font-size: .9rem; display: flex; gap: 6px; align-items: center; }
+    .quiz input.right { border-color: var(--accent); }
+    .quiz input.wrong { border-color: var(--bwd); }
+
+    .eq { overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+    .eq mjx-container { margin: 4px 0 !important; text-align: left !important; }
+    .note { font-size: .9rem; color: var(--muted); margin: 6px 0 0; line-height: 1.5; }
+    kbd { font: inherit; font-size: .78rem; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+
+    .bar-btn { cursor: pointer; }
+    svg.chart .lbl { font-weight: 700; font-size: 14px; }
+    svg.chart .bar-name { fill: var(--ink); font-weight: 600; font-size: 15px; }
+    svg.chart .bar-val { font-size: 14px; font-weight: 600; fill: var(--ink); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>From Computation Graphs to Backpropagation</h1>
+
+  <nav class="tabs" role="tablist" aria-label="Simulation stages">
+    <button class="tab" role="tab" id="tab-graph" data-tab="graph" aria-controls="panel-graph">1 · Computation graphs</button>
+    <button class="tab" role="tab" id="tab-chain" data-tab="chain" aria-controls="panel-chain">2a · One neuron per layer</button>
+    <button class="tab" role="tab" id="tab-network" data-tab="network" aria-controls="panel-network">2b · A neural network</button>
+  </nav>
+
+  <!-- =====================================================================
+       STAGE 1 · computation graphs, in levels
+       ===================================================================== -->
+  <div class="tab-panel" id="panel-graph" role="tabpanel" aria-labelledby="tab-graph">
+    <p class="subtitle">A computation graph splits an expression into simple operations. The <b class="t-fwd">forward pass</b> computes the value of each node, from the inputs to the output. The <b class="t-bwd">backward pass</b> goes the other way and computes how much the output changes when each node changes, multiplying the derivatives it meets along the path.</p>
+
+    <section class="panel">
+      <div class="levels" id="levels" role="group" aria-label="Level"></div>
+      <p class="note" id="level-note"></p>
+    </section>
+
+    <section class="panel">
+      <div class="controls">
+        <div id="g-sliders" style="display:contents"></div>
+        <div class="control">
+          <label class="check" style="justify-content:flex-start"><input type="checkbox" id="g-quiz"> Let me compute first</label>
+          <div class="buttons"><button class="secondary" id="g-reset">Reset inputs</button></div>
+        </div>
+        <div class="control">
+          <label for="g-layout">Layout</label>
+          <select id="g-layout"><option value="rows">One below the other</option><option value="side">Side by side</option></select>
+        </div>
+      </div>
+    </section>
+
+    <div id="g-board">
+    <section class="panel" id="p-graph">
+      <div class="graph-head"><h2 id="g-title"></h2><span class="pass" id="g-pass"></span></div>
+      <div class="svg-wrap"><svg class="graph" id="g-svg" role="img" aria-label="Computation graph with the values and derivatives computed so far"></svg></div>
+      <div class="wiggle">
+        <div class="controls">
+          <div class="buttons">
+            <button id="g-wiggle" aria-pressed="false">Wiggle</button>
+            <select id="g-wrt" class="inline" aria-label="Node to wiggle"></select>
+            <label class="check"><input type="checkbox" id="g-dials" checked> Show dials</label>
+          </div>
+          <div class="control">
+            <label for="g-delta">Change Δ <span>applied to that node</span></label>
+            <div class="row"><input type="range" id="g-delta" min="-1" max="1" step="0.01"><input type="number" id="g-delta-num" step="0.01" min="-1" max="1" aria-label="Change delta"></div>
+          </div>
+        </div>
+        <p class="note" id="g-wiggle-note"></p>
+      </div>
+      <div class="stepbar">
+        <button id="g-prev" class="secondary">◀ Back</button>
+        <button id="g-next">Next ▶</button>
+        <div class="chips" id="g-chips"></div>
+      </div>
+      <div class="explain">
+        <div>
+          <h3 id="g-step-title">Current step</h3>
+          <div class="eq" id="g-eq-step"></div>
+          <div id="g-quiz-box"></div>
+          <p class="note" id="g-step-note"></p>
+        </div>
+        <div>
+          <h3>The parts of the function</h3>
+          <div class="eq" id="g-eq-parts"></div>
+          <h3>The derivatives we want</h3>
+          <div class="eq" id="g-eq-want"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="p-meaning">
+      <h2>What the derivatives tell us</h2>
+      <p class="note" style="margin:0 0 12px">A derivative says how <b>sensitive</b> the output is to a node: how much the output changes for a <b class="t-nudge">small change Δ</b> in that node alone. Compare the prediction, derivative × Δ, with the change that really happens: the smaller the Δ, the closer they are. Click a row to choose the node that changes.</p>
+      <div class="table-wrap"><table>
+        <thead id="g-thead"></thead><tbody id="g-rows"></tbody>
+      </table></div>
+      <p class="note" id="g-sens-note"></p>
+      <div class="controls" style="margin-top:14px">
+        <div class="control">
+          <label for="g-watch">Node on the vertical axis of the charts</label>
+          <select id="g-watch"></select>
+        </div>
+      </div>
+      <div id="g-charts" class="pair-grid" style="margin:16px 0 0">
+        <div>
+          <h3 id="g-ch1-title"></h3>
+          <svg class="chart" id="g-ch1" viewBox="0 0 640 360" role="img" aria-label="The node as a function of the input, with its tangent"></svg>
+          <div class="legend">
+            <span><i style="background:var(--fwd)"></i>function</span>
+            <span><i class="dash" style="border-color:var(--bwd)"></i>tangent: its slope is the derivative</span>
+            <span><i class="dot" style="background:var(--nudge)"></i>after the change Δ</span>
+          </div>
+        </div>
+        <div>
+          <h3 id="g-ch2-title"></h3>
+          <svg class="chart" id="g-ch2" viewBox="0 0 640 360" role="img" aria-label="The derivative of the node with respect to the input"></svg>
+          <div class="legend"><span><i style="background:var(--bwd)"></i>derivative</span></div>
+        </div>
+      </div>
+      <p class="note" id="g-charts-wait">The charts appear when the backward pass is complete.</p>
+    </section>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       STAGE 2a · one neuron per layer
+       ===================================================================== -->
+  <div class="tab-panel" id="panel-chain" role="tabpanel" aria-labelledby="tab-chain" hidden>
+    <p class="subtitle">A neural unit is also a computation graph, and its last node is the error. Here each layer has a single neuron, so there is only one path from a weight to the loss <span style="white-space:nowrap">C₀ = (a − y)²</span>. Give a weight a <b class="t-nudge">nudge</b> and watch it move <i>z</i>, then <i>a</i>, then C₀. The chain rule multiplies the sensitivity of each of these links.</p>
+
+    <section class="panel">
+      <div class="controls">
+        <div class="control">
+          <label>Layers</label>
+          <div class="seg" role="group" aria-label="Number of layers">
+            <button data-layers="1">One layer</button>
+            <button data-layers="2">Two layers</button>
+          </div>
+        </div>
+        <div id="c-sliders" style="display:contents"></div>
+      </div>
+      <div class="controls" style="margin-top:16px">
+        <div class="control">
+          <label for="c-param" class="t-nudge">Nudge</label>
+          <select id="c-param"></select>
+        </div>
+        <div class="control">
+          <label for="c-delta" class="t-nudge">Size of the nudge Δ</label>
+          <div class="row"><input type="range" id="c-delta" min="-1" max="1" step="0.01"><input type="number" id="c-delta-num" step="0.01" min="-1" max="1" aria-label="Size of the nudge"></div>
+        </div>
+        <div class="control buttons"><button class="secondary" id="c-reset">Reset</button></div>
+      </div>
+    </section>
+
+    <div class="pair-grid">
+      <section class="panel">
+        <h2>How a nudge reaches the loss</h2>
+        <div class="svg-wrap"><svg class="graph" id="c-svg" role="img" aria-label="Computation graph of the neurons, with the effect of the nudge on each node"></svg></div>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--fwd)"></i>current value</span>
+          <span><i class="dot" style="background:var(--nudge)"></i>value after the nudge</span>
+          <span>click a weight, a bias or the input to nudge it</span>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>The chain rule along the path</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Link</th><th>Local derivative</th><th>Measured with Δ</th></tr></thead>
+          <tbody id="c-rows"></tbody><tfoot id="c-foot"></tfoot>
+        </table></div>
+        <div class="eq" id="c-eq" style="margin-top:10px"></div>
+        <p class="note" id="c-note"></p>
+      </section>
+    </div>
+
+    <section class="panel">
+      <h2>The gradient: one derivative for each weight and bias</h2>
+      <div class="explain" style="margin-top:0">
+        <div>
+          <svg class="chart" id="c-bars" role="img" aria-label="Derivative of the loss with respect to each weight and bias"></svg>
+          <p class="note">A long bar marks a parameter whose change has a large effect on C₀. Click a bar to nudge that parameter.</p>
+        </div>
+        <div>
+          <p class="note" style="margin-top:0">To reduce C₀, move every weight and bias a little <b>against</b> its derivative:</p>
+          <div class="eq" id="c-eq-step"></div>
+          <div class="controls">
+            <div class="control">
+              <label for="c-eta">Learning rate η</label>
+              <div class="row"><input type="range" id="c-eta" min="0.05" max="5" step="0.05"><input type="number" id="c-eta-num" min="0.05" max="5" step="0.05" aria-label="Learning rate"></div>
+            </div>
+            <div class="control buttons"><button id="c-step">Take gradient step</button></div>
+          </div>
+          <p class="note" id="c-step-note"></p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- =====================================================================
+       STAGE 2b · a two-layer network
+       ===================================================================== -->
+  <div class="tab-panel" id="panel-network" role="tabpanel" aria-labelledby="tab-network" hidden>
+    <p class="subtitle">A two-layer network: two inputs, three hidden units and one output. Choose an example, follow its <b class="t-fwd">forward pass</b> up to the loss, and then the <b class="t-bwd">backward pass</b>, one layer at a time, until every weight and bias has its derivative. The last step uses them to update the network.</p>
+
+    <section class="panel">
+      <div class="controls">
+        <div class="control">
+          <label for="n-task">Task to learn</label>
+          <select id="n-task"><option value="xor">XOR: exactly one input is 1</option><option value="or">OR: at least one input is 1</option><option value="and">AND: both inputs are 1</option></select>
+        </div>
+        <div class="control">
+          <label for="n-act"><b>Hidden activation g<sup>[1]</sup></b></label>
+          <select id="n-act"><option value="sigmoid">σ (sigmoid)</option><option value="tanh">tanh</option><option value="relu">ReLU</option></select>
+        </div>
+        <div class="control">
+          <label for="n-eta">Learning rate η</label>
+          <div class="row"><input type="range" id="n-eta" min="0.1" max="10" step="0.1"><input type="number" id="n-eta-num" min="0.1" max="10" step="0.1" aria-label="Learning rate"></div>
+        </div>
+        <div class="control buttons">
+          <button class="secondary" id="n-restart" title="Go back to the weights before training">Restart training</button>
+          <button class="secondary" id="n-new">New weights</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="pair-grid">
+      <section class="panel">
+        <h2>Training examples: loss and cost</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Example</th><th>x<sub>1</sub></th><th>x<sub>2</sub></th><th>target y</th><th>output a<sup>[2]</sup></th><th>loss C<sub>0</sub></th></tr></thead>
+          <tbody id="n-rows"></tbody><tfoot id="n-foot"></tfoot>
+        </table></div>
+        <p class="note">The <b>loss</b> C₀ = (a<sup>[2]</sup> − y)² measures the error of one example. The <b>cost</b> C is the average of the losses. Click a row to follow that example through the network.</p>
+      </section>
+      <section class="panel">
+        <h2>Cost during training</h2>
+        <svg class="chart" id="n-cost" viewBox="0 0 640 300" role="img" aria-label="Cost after each update"></svg>
+        <div class="buttons" style="margin-top:10px">
+          <button id="n-one" class="secondary" title="Use only the derivatives of the selected example">Update with this example</button>
+          <button id="n-all" class="secondary" title="Use the average of the derivatives of the four examples">Update with all</button>
+          <button id="n-train">Train: 500 updates with all</button>
+        </div>
+        <p class="note" id="n-cost-note"></p>
+      </section>
+    </div>
+
+    <section class="panel">
+      <div class="graph-head"><h2 id="n-title"></h2><span class="pass" id="n-pass"></span></div>
+      <div class="svg-wrap"><svg class="graph" id="n-svg" viewBox="0 0 1160 600" role="img" aria-label="Two-layer neural network with the values and derivatives computed so far"></svg></div>
+      <div class="legend">
+        <span><i style="background:var(--pos)"></i>positive</span>
+        <span><i style="background:var(--neg)"></i>negative</span>
+        <span>line width: size of the weight or, after the backward pass reaches it, of its derivative</span>
+        <span><i style="background:var(--nudge)"></i>path of the selected weight (click a connection)</span>
+      </div>
+      <div class="stepbar">
+        <button id="n-prev" class="secondary">◀ Back</button>
+        <button id="n-next">Next ▶</button>
+        <div class="chips" id="n-chips"></div>
+      </div>
+      <div class="explain">
+        <div>
+          <h3 id="n-step-title">Current step</h3>
+          <div class="eq" id="n-eq-step"></div>
+          <p class="note" id="n-step-note"></p>
+        </div>
+        <div>
+          <h3>One weight, all the way back</h3>
+          <select id="n-param" class="inline" aria-label="Weight or bias to follow"></select>
+          <div class="eq" id="n-eq-path"></div>
+          <p class="note" id="n-path-note"></p>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const clampTo = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const sigmoid = z => 1 / (1 + Math.exp(-z));
+
+  // ------------------------------------------------------------------
+  // Differentiation engine, used by all the stages
+  //
+  // A graph is a list of nodes in an order where parents come first. An input
+  // has only an id and a label. An operation also has its parents, the function
+  // f and the local derivatives d (one for each parent), both written in terms
+  // of the values of the parents.
+  // ------------------------------------------------------------------
+  function makeGraph(nodes, out) {
+    const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+    const children = Object.fromEntries(nodes.map(n => [n.id, []]));
+    for (const n of nodes) (n.parents || []).forEach((q, k) => children[q].push({ id: n.id, k }));
+    return { nodes, out, byId, children };
+  }
+
+  // fix: values imposed on some nodes, to see what happens after them
+  function forwardPass(G, inputs, fix = {}) {
+    const val = {};
+    for (const n of G.nodes) val[n.id] = n.id in fix ? fix[n.id] : n.parents ? n.f(...n.parents.map(q => val[q])) : inputs[n.id];
+    return val;
+  }
+
+  function backwardPass(G, val, out = G.out) {
+    const local = {}, grad = {};
+    for (const n of G.nodes) {
+      grad[n.id] = 0;
+      if (n.parents) local[n.id] = n.d(...n.parents.map(q => val[q]));
+    }
+    grad[out] = 1;                                   // the output with respect to itself
+    for (const n of [...G.nodes].reverse()) {
+      if (!n.parents) continue;
+      // chain rule: what arrived at the node × its local derivative; a node
+      // that feeds several others adds what arrives from each one
+      n.parents.forEach((q, k) => { grad[q] += grad[n.id] * local[n.id][k]; });
+    }
+    return { local, grad };
+  }
+
+  function run(G, inputs, out, fix) {
+    const val = forwardPass(G, inputs, fix);
+    return { val, ...backwardPass(G, val, out) };
+  }
+
+  // every path from a node to the output, as lists of ids
+  function pathsFrom(G, id) {
+    if (id === G.out) return [[id]];
+    return G.children[id].flatMap(c => pathsFrom(G, c.id).map(p => [id, ...p]));
+  }
+  const localOf = (G, R, parent, child) => R.local[child][G.byId[child].parents.indexOf(parent)];
+
+  // ------------------------------------------------------------------
+  // Number formatting (TeX and plain text)
+  // ------------------------------------------------------------------
+  function fmt(v, d = 3) {
+    const a = Math.abs(v);
+    if (!isFinite(v)) return '?';
+    if (a < 1e-12) return '0';
+    if (a < 1e-3) {
+      const [m, e] = v.toExponential(1).split('e');
+      return `${m}\\times 10^{${parseInt(e, 10)}}`;
+    }
+    const s = String(Number(v.toFixed(d)));
+    return s === '-0' ? '0' : s;
+  }
+  const p = v => { const s = fmt(v); return v < 0 && s !== '0' ? `(${s})` : s; };
+  const signed = v => (v < 0 ? `- ${fmt(-v)}` : `+ ${fmt(v)}`);
+  const plain = (v, d = 3) => fmt(v, d).replace(/\\times 10\^\{(-?\d+)\}/, 'e$1').replace(/-/g, '−');
+  const bold = s => `\\mathbf{${s}}`;
+
+  // ------------------------------------------------------------------
+  // Labels are written once, in TeX (a_1^{[1]}), and converted to SVG and HTML
+  // ------------------------------------------------------------------
+  const uni = t => t.replace(/\\sigma/g, 'σ').replace(/ ?\\cdot ?/g, '·').replace(/\\partial ?/g, '∂').replace(/-/g, '−');
+  // pieces of a label: { t: text, s: '' | '_' | '^' }
+  function pieces(label) {
+    const out = [], re = /([_^])(?:\{([^}]*)\}|(.))/g, t = uni(label);
+    let last = 0, m;
+    while ((m = re.exec(t))) {
+      if (m.index > last) out.push({ t: t.slice(last, m.index), s: '' });
+      out.push({ t: m[2] ?? m[3], s: m[1] });
+      last = re.lastIndex;
+    }
+    if (last < t.length) out.push({ t: t.slice(last), s: '' });
+    return out;
+  }
+  const htmlLab = label => pieces(label).map(q => (q.s === '_' ? `<sub>${q.t}</sub>` : q.s === '^' ? `<sup>${q.t}</sup>` : q.t)).join('');
+  const labLen = label => pieces(label).reduce((a, q) => a + q.t.length * (q.s ? 0.68 : 1), 0);
+  // rest: plain text after the label, back on the baseline
+  function svgLab(label, rest = '') {
+    let cur = 0;
+    return [...pieces(label), ...(rest ? [{ t: rest, s: '' }] : [])].map(q => {
+      const k = q.s ? 0.68 : 1, y = q.s === '^' ? -0.4 : q.s === '_' ? 0.22 : 0;
+      const dy = (y - cur) / k;
+      cur = y;
+      return `<tspan dy="${dy.toFixed(3)}em" style="font-size:${k}em">${q.t.replace(/ /g, '\u00a0')}</tspan>`;
+    }).join('');
+  }
+
+  // ------------------------------------------------------------------
+  // Equations (MathJax tex2svg, re-rendered only when the TeX changes)
+  // ------------------------------------------------------------------
+  const texCache = new Map();
+  function setTex(id, tex) {
+    const el = $(id);
+    if (texCache.get(id) === tex && el.childNodes.length) return;
+    texCache.set(id, tex);
+    if (window.MathJax && MathJax.tex2svg) el.replaceChildren(MathJax.tex2svg(tex, { display: true }));
+    else el.textContent = tex;
+  }
+  const aligned = lines => `\\begin{aligned} ${lines.join(' \\\\[6pt] ')} \\end{aligned}`;
+  const frac = (num, den, d = '\\partial ') => `\\frac{${d}${num}}{${d}${den}}`;
+
+  // ------------------------------------------------------------------
+  // SVG helpers
+  // ------------------------------------------------------------------
+  function ticks(min, max, count = 6) {
+    const raw = (max - min) / count, mag = Math.pow(10, Math.floor(Math.log10(raw))), n = raw / mag;
+    const step = (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * mag, out = [];
+    for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-9; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : v);
+    return out;
+  }
+
+  const MG = { l: 62, r: 20, t: 18, b: 48 };
+  function makePlot(W, H, xd, yd, xTitle, yTitle, clipId) {
+    const sx = v => MG.l + (v - xd[0]) / (xd[1] - xd[0]) * (W - MG.l - MG.r);
+    const sy = v => H - MG.b - (v - yd[0]) / (yd[1] - yd[0]) * (H - MG.t - MG.b);
+    let s = `<defs><clipPath id="${clipId}"><rect x="${MG.l}" y="${MG.t}" width="${W - MG.l - MG.r}" height="${H - MG.t - MG.b}"/></clipPath></defs>`;
+    for (const t of ticks(xd[0], xd[1], 8)) {
+      s += `<line class="gridline" x1="${sx(t)}" x2="${sx(t)}" y1="${MG.t}" y2="${H - MG.b}"/>`;
+      s += `<text x="${sx(t)}" y="${H - MG.b + 17}" text-anchor="middle">${plain(t)}</text>`;
+    }
+    for (const t of ticks(yd[0], yd[1], 5)) {
+      s += `<line class="gridline" x1="${MG.l}" x2="${W - MG.r}" y1="${sy(t)}" y2="${sy(t)}"/>`;
+      s += `<text x="${MG.l - 8}" y="${sy(t) + 4}" text-anchor="end">${plain(t)}</text>`;
+    }
+    const zero = clampTo(0, yd[0], yd[1]);
+    s += `<line class="axis" x1="${MG.l}" x2="${W - MG.r}" y1="${sy(zero)}" y2="${sy(zero)}"/>`;
+    s += `<line class="axis" x1="${MG.l}" x2="${MG.l}" y1="${MG.t}" y2="${H - MG.b}"/>`;
+    s += `<text class="axis-title" x="${(MG.l + W - MG.r) / 2}" y="${H - 10}" text-anchor="middle">${xTitle}</text>`;
+    s += `<text class="axis-title" transform="translate(16 ${(MG.t + H - MG.b) / 2}) rotate(-90)" text-anchor="middle">${yTitle}</text>`;
+    return { sx, sy, s, clip: `clip-path="url(#${clipId})"` };
+  }
+  function pathOf(f, d0, d1, sx, sy, n = 240) {
+    let d = '';
+    for (let i = 0; i <= n; i++) {
+      const v = d0 + (d1 - d0) * i / n;
+      d += (i ? 'L' : 'M') + sx(v).toFixed(2) + ',' + sy(f(v)).toFixed(2);
+    }
+    return d;
+  }
+  function rangeOf(fs, d0, d1) {
+    let lo = 0, hi = 0;
+    for (const f of fs) for (let i = 0; i <= 80; i++) { const v = f(d0 + (d1 - d0) * i / 80); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+    const pad = (hi - lo) * 0.08;
+    return [lo - pad, hi + pad];
+  }
+
+  const arrowDefs = pre => '<defs>' + [['i', 'idle'], ['f', 'fwd'], ['b', 'bwd'], ['n', 'nudge'], ['p', 'pos'], ['m', 'neg']].map(([k, c]) =>
+    `<marker id="${pre}-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="15" markerHeight="15" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--${c})"/></marker>`).join('') + '</defs>';
+
+  // derivative written as a fraction, centered at (cx, cy)
+  function fracSvg(cx, cy, num, den, val, size) {
+    const wf = Math.max(labLen(num), labLen(den)) * size * 0.62 + 4;
+    const eq = `= ${val}`, we = eq.length * size * 0.56, x0 = cx - (wf + 6 + we) / 2, xf = x0 + wf / 2;
+    const st = `style="font-size:${size}px"`;
+    return `<g><text class="g-grad halo" ${st} x="${xf}" y="${cy - size * 0.3}" text-anchor="middle">${svgLab(num)}</text>` +
+      `<text class="g-grad halo" ${st} x="${xf}" y="${cy + size * 0.95}" text-anchor="middle">${svgLab(den)}</text>` +
+      `<line x1="${x0}" x2="${x0 + wf}" y1="${cy}" y2="${cy}" stroke="var(--bwd)" stroke-width="1.8"/>` +
+      `<text class="g-grad halo" ${st} x="${x0 + wf + 6}" y="${cy + size * 0.35}">${eq.replace(/ /g, '\u00a0')}</text></g>`;
+  }
+
+  // slider + number field bound to obj[key]
+  function sliderHtml(pre, key, label, hint, min, max, step) {
+    return `<div class="control"><label for="${pre}-${key}"><b>${htmlLab(label)}</b> <span>${hint}</span></label><div class="row">
+      <input type="range" id="${pre}-${key}" data-k="${key}" min="${min}" max="${max}" step="${step}">
+      <input type="number" data-k="${key}" min="${min}" max="${max}" step="${step}" aria-label="${uni(label)}"></div></div>`;
+  }
+  function bindPair(rangeId, obj, key, onChange) {
+    const els = [$(rangeId), $(`${rangeId}-num`)];
+    const sync = src => els.forEach(e => { if (e !== src) e.value = obj[key]; });
+    els.forEach(el => {
+      el.addEventListener('input', () => {
+        const v = parseFloat(el.value);
+        if (!isFinite(v)) return;
+        obj[key] = clampTo(v, +els[0].min, +els[0].max);
+        sync(el);
+        onChange();
+      });
+      el.addEventListener('change', () => sync(null));
+    });
+    sync(null);
+    return () => sync(null);
+  }
+  // sliders created by sliderHtml inside a container
+  function bindSliders(box, obj, onChange) {
+    const sync = src => box.querySelectorAll('[data-k]').forEach(e => { if (e !== src) e.value = Number(obj[e.dataset.k].toFixed(3)); });
+    const handler = commit => e => {
+      const el = e.target, k = el.dataset.k;
+      if (!k) return;
+      const v = parseFloat(el.value);
+      if (isFinite(v)) { obj[k] = clampTo(v, +el.min, +el.max); onChange(); }
+      sync(commit ? null : el);
+    };
+    box.addEventListener('input', handler(false));
+    box.addEventListener('change', handler(true));
+    return () => sync(null);
+  }
+  const onKeyPick = (el, fn) => el.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { const t = e.target.closest('[data-pick]'); if (t) { e.preventDefault(); fn(t.dataset.pick); } }
+  });
+  const onPick = (el, fn) => {
+    el.addEventListener('click', e => { const t = e.target.closest('[data-pick]'); if (t) fn(t.dataset.pick); });
+    onKeyPick(el, fn);
+  };
+
+  // ==================================================================
+  // STAGE 1 · computation graphs
+  // ==================================================================
+  // Operations: rhs is the symbolic right side; num writes it with numbers;
+  // dtex / dnum do the same for each local derivative (dnum only when it is
+  // not a constant); why is a remark shown with the local derivatives.
+  const ADD = 'An addition passes the derivative along unchanged: its local derivatives are 1.';
+  const MUL = 'In a product, the local derivative with respect to one factor is the other factor.';
+  const addOp = (id, A, B) => ({ id, label: id, parents: [A, B], rhs: `${A} + ${B}`, num: (a, b) => `${fmt(a)} ${signed(b)}`, f: (a, b) => a + b, d: () => [1, 1], dtex: ['1', '1'], why: ADD });
+  const mulOp = (id, A, B) => ({ id, label: id, parents: [A, B], rhs: `${A} \\cdot ${B}`, num: (a, b) => `${p(a)} \\cdot ${p(b)}`, f: (a, b) => a * b, d: (a, b) => [b, a], dtex: [B, A], why: MUL });
+  const sqOp = (id, A) => ({ id, label: id, parents: [A], rhs: `${A}^2`, num: a => `${p(a)}^2`, f: a => a * a, d: a => [2 * a], dtex: [`2${A}`], dnum: a => [`2 \\cdot ${p(a)}`], why: 'The derivative of a square uses the value kept from the forward pass.' });
+  const negOp = (id, A) => ({ id, label: id, parents: [A], rhs: `-${A}`, num: a => `-${p(a)}`, f: a => -a, d: () => [-1], dtex: ['-1'], why: 'A change of sign has the same derivative, −1, everywhere.' });
+  const inp = id => ({ id, label: id });
+
+  const LEVELS = [
+    {
+      name: 'A chain', formula: 'f(x) = −x²', fn: 'f(x) = -x^2', d: 'd', W: 1000, H: 210, dial: 90,
+      note: 'One input and two operations in a row: first the square, then the sign. The composed function is f(x) = u(v(x)).',
+      graph: makeGraph([inp('x'), sqOp('v', 'x'), negOp('u', 'v')], 'u'),
+      inputs: { x: [2, -4, 4] },
+      pos: { x: [110, 95], v: [490, 95], u: [890, 95] }
+    },
+    {
+      name: 'A longer chain', formula: 'f(x) = −(2x + 1)²', fn: 'f(x) = -(2x+1)^2', d: 'd', W: 1120, H: 210, dial: 80,
+      note: 'Three functions, f(x) = u(v(w(x))). The chain rule gains one more factor for each operation added to the path.',
+      graph: makeGraph([inp('x'),
+        { id: 'w', label: 'w', parents: ['x'], rhs: '2x + 1', num: x => `2 \\cdot ${p(x)} + 1`, f: x => 2 * x + 1, d: () => [2], dtex: ['2'], why: 'In a linear function the derivative is the coefficient. The constant 1 does not change it.' },
+        sqOp('v', 'w'), negOp('u', 'v')], 'u'),
+      inputs: { x: [1, -3, 3] },
+      pos: { x: [90, 95], w: [390, 95], v: [710, 95], u: [1030, 95] }
+    },
+    {
+      name: 'Several inputs', formula: 'L(a, b, c) = c(a + 2b)', fn: 'L(a, b, c) = c(a + 2b)', d: '\\partial ', W: 1000, H: 556,
+      note: 'The example of Jurafsky and Martin. One backward pass gives the derivative with respect to all the inputs: compare the size of the three to see which one affects L the most.',
+      graph: makeGraph([inp('a'), inp('b'), inp('c'),
+        { id: 'd', label: 'd', parents: ['b'], rhs: '2b', num: b => `2 \\cdot ${p(b)}`, f: b => 2 * b, d: () => [2], dtex: ['2'], why: 'Multiplying by a constant has the constant as its derivative.' },
+        addOp('e', 'a', 'd'), mulOp('L', 'c', 'e')], 'L'),
+      inputs: { a: [3, -5, 5], b: [1, -5, 5], c: [-2, -5, 5] },
+      pos: { a: [90, 80], b: [90, 270], c: [90, 460], d: [350, 290], e: [610, 180], L: [890, 290] },
+      at: { 'c>L': [40, 48], 'd>e': [32, 46] }
+    },
+    {
+      name: 'A shared input', formula: 'L(a, b) = (a + b)(b + 1)', fn: 'L(a, b) = (a + b)(b + 1)', d: '\\partial ', W: 1000, H: 462,
+      note: 'The input b is used twice, so it affects L by two paths. Its derivative is the sum of what comes back from each path. The same happens in a network, where a unit feeds several units of the next layer.',
+      graph: makeGraph([inp('a'), inp('b'), addOp('c', 'a', 'b'),
+        { id: 'd', label: 'd', parents: ['b'], rhs: 'b + 1', num: b => `${fmt(b)} + 1`, f: b => b + 1, d: () => [1], dtex: ['1'], why: ADD },
+        mulOp('L', 'c', 'd')], 'L'),
+      inputs: { a: [2, -5, 5], b: [1, -5, 5] },
+      pos: { a: [90, 80], b: [90, 340], c: [470, 90], d: [470, 360], L: [850, 220] },
+      at: { 'b>c': [60, 22], 'a>c': [0, 36], 'c>L': [-10, 46], 'd>L': [30, 46] }
+    },
+    {
+      name: 'A neural unit', formula: 'C = (σ(w·x + b) − y)²', fn: 'C(w, b) = \\left(\\sigma(w \\cdot x + b) - y\\right)^2', d: '\\partial ', W: 1200, H: 536,
+      note: 'The same procedure, now with a neural unit: the weight w, the bias b, the sigmoid, and the squared error between the output a and the target y. Training needs ∂C/∂w and ∂C/∂b. The target y is the expected answer: it takes part in the forward pass, because C compares a with it, and its value appears in ∂C/∂a = 2(a − y). But the backward pass does not continue to y, since there is nothing to adjust: the network must move towards the target, not the target towards the network.',
+      graph: makeGraph([inp('w'), inp('x'), inp('b'), { ...inp('y'), noGrad: true }, mulOp('m', 'w', 'x'), addOp('z', 'm', 'b'),
+        { id: 'a', label: 'a', parents: ['z'], rhs: '\\sigma(z)', dom: [0, 1], num: z => `\\sigma(${fmt(z)})`, f: sigmoid, d: z => [sigmoid(z) * (1 - sigmoid(z))], dtex: ['a(1 - a)'], dnum: z => [`${fmt(sigmoid(z))} \\cdot (1 - ${fmt(sigmoid(z))})`], why: 'The derivative of the sigmoid can be written with its own output, a(1 − a). It is at most 0.25.' },
+        { id: 'C', label: 'C', parents: ['a', 'y'], rhs: '(a - y)^2', num: (a, y) => `(${fmt(a)} ${signed(-y)})^2`, f: (a, y) => (a - y) ** 2, d: (a, y) => [2 * (a - y), -2 * (a - y)], dtex: ['2(a - y)', '-2(a - y)'], dnum: (a, y) => [`2 \\cdot (${fmt(a)} ${signed(-y)})`, ''], why: 'The sign tells the direction of the error: negative when the output a is below the target y. The target enters only as a fixed number.' }], 'C'),
+      inputs: { w: [1, -5, 5], x: [1.5, -3, 3], b: [-1, -5, 5], y: [1, 0, 1, 1] },
+      pos: { w: [80, 80], x: [80, 330], m: [330, 200], b: [330, 440], z: [595, 260], a: [840, 260], y: [840, 470], C: [1095, 330] },
+      at: { 'w>m': [22, -38], 'x>m': [26, 48], 'm>z': [8, -34], 'b>z': [48, 36], 'z>a': [0, -34], 'a>C': [16, -37] }
+    }
+  ];
+
+  const g = { level: 0, step: 0, quiz: false, shown: true, inputs: {}, delta: 0.1, wrt: 'x', watch: 'u', dials: true, wiggling: false, move: null };
+  const gInputs = LEVELS.map(L => Object.fromEntries(Object.entries(L.inputs).map(([k, v]) => [k, v[0]])));
+
+  // forward: the inputs, then one step for each operation. backward: the
+  // output, then for each node the local derivatives and the chain rule
+  for (const L of LEVELS) {
+    const ops = L.graph.nodes.filter(n => n.parents);
+    L.steps = [{ pass: 'f', kind: 'input' }, ...ops.map(n => ({ pass: 'f', kind: 'value', id: n.id })), { pass: 'b', kind: 'seed', id: L.graph.out }];
+    for (const n of [...L.graph.nodes].reverse()) {
+      if (n.id === L.graph.out || n.noGrad) continue;
+      L.steps.push({ pass: 'b', kind: 'local', id: n.id }, { pass: 'b', kind: 'chain', id: n.id });
+    }
+    L.free = L.graph.nodes.filter(n => !n.parents && !n.noGrad).map(n => n.id);
+    // nodes that can be wiggled: the inputs and the operations before the output
+    L.sources = [...L.free, ...ops.map(n => n.id).filter(id => id !== L.graph.out)];
+  }
+
+  // the numbers that a step adds: [{ num, den, value }] (den is null for a value)
+  function stepItems(L, R, st) {
+    if (st.kind === 'value') return [{ num: st.id, den: null, value: R.val[st.id] }];
+    if (st.kind === 'seed' || st.kind === 'chain') return [{ num: L.graph.out, den: st.id, value: R.grad[st.id] }];
+    if (st.kind === 'local') return L.graph.children[st.id].map(c => ({ num: c.id, den: st.id, value: R.local[c.id][c.k] }));
+    return [];
+  }
+
+  const hiddenNow = () => g.quiz && !g.shown;
+  const gDone = L => g.step === L.steps.length - 1 && !hiddenNow();
+  // 0: not reached, 1: the current step and still to be answered, 2: visible
+  function seen(L, kind, id) {
+    const i = L.steps.findIndex(s => s.kind === kind && s.id === id);
+    if (i < 0 || i > g.step) return 0;
+    return i === g.step && hiddenNow() ? 1 : 2;
+  }
+
+  function renderGraph() {
+    const L = LEVELS[g.level], G = L.graph, R = run(G, g.inputs), st = L.steps[g.step], out = G.out;
+    const d = uni(L.d);
+    const size = n => (n.parents ? [Math.max(58, labLen(`${n.label} = ${n.rhs}`) * 6.6 + 22), 38] : [34, 34]);
+    // point of the border of a node in the direction of another point
+    const border = (n, to, gap) => {
+      const [x, y] = L.pos[n.id], [rx, ry] = size(n), dx = to[0] - x, dy = to[1] - y;
+      const k = 1 / Math.hypot(dx / rx, dy / ry), len = Math.hypot(dx, dy);
+      return [x + dx * k + dx / len * gap, y + dy * k + dy / len * gap];
+    };
+    const top = g.dials ? 26 : 0, after = descendants(G, g.wrt), scale = dialScale(L, R), dials = [];
+    let s = arrowDefs('g'), lab = '';
+    for (const n of G.nodes) (n.parents || []).forEach((q, k) => {
+      const A = L.pos[q], B = L.pos[n.id], a = border(G.byId[q], B, 2), b = border(n, A, 3);
+      const loc = seen(L, 'local', q), fwd = seen(L, 'value', n.id);
+      const cls = loc ? 'b' : fwd ? 'f' : '';
+      s += `<line class="g-edge ${cls}" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" marker-end="url(#g-${cls || 'i'})"/>`;
+      if (loc) {
+        const [ox, oy] = (L.at && L.at[`${q}>${n.id}`]) || [0, 38];
+        lab += fracSvg((a[0] + b[0]) / 2 + ox, (a[1] + b[1]) / 2 + oy, d + n.label, d + G.byId[q].label, loc === 1 ? '?' : plain(R.local[n.id][k]), 17);
+      }
+    });
+    for (const n of G.nodes) {
+      const [x, y] = L.pos[n.id], [rx, ry] = size(n);
+      const v = n.parents ? seen(L, 'value', n.id) : 2;
+      const gr = seen(L, n.id === out ? 'seed' : 'chain', n.id);
+      const now = st.id === n.id && st.kind !== 'local';
+      const pick = L.sources.includes(n.id);
+      s += `<g ${pick ? `class="g-pick" data-pick="${n.id}" tabindex="0" role="button" aria-label="Wiggle ${n.id}"` : ''}><ellipse class="g-node ${gr ? 'b' : v ? 'f' : ''} ${now ? 'now' : ''} ${n.noGrad ? 'dashed' : ''}" cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"/>`;
+      s += `<text class="g-label" x="${x}" y="${y + 8}">${svgLab(n.parents ? `${n.label} = ${n.rhs}` : n.label)}</text></g>`;
+      if (n.noGrad) lab += `<text class="halo" style="font-size:16px;fill:var(--muted)" text-anchor="middle" x="${x}" y="${y + ry + 22}">target: given, not adjusted</text>`;
+      if (g.dials && v === 2 && !n.noGrad) {
+        dials.push(n.id);
+        lab += dialSvg(n.id, x, y - ry - 47, L.dial || 55, after.has(n.id), pick);
+      }
+      if (v) lab += `<text class="g-val halo" ${v === 2 ? `id="g-v-${n.id}"` : ''} style="font-size:22px" x="${x}" y="${y - ry - 13}">${svgLab(n.label, ` = ${v === 1 ? '?' : plain(R.val[n.id])}`)}</text>`;
+      if (gr) lab += fracSvg(x, y + ry + 34, d + out, d + n.label, gr === 1 ? '?' : plain(R.grad[n.id]), 21);
+    }
+    $('g-svg').setAttribute('viewBox', `0 ${-top} ${L.W} ${L.H + top}`);
+    $('g-svg').innerHTML = s + lab;
+    // the bar of each dial covers what a wiggle of ±Δ reaches
+    const hw = L.dial || 55, shift = (val, id) => clampTo((val[id] - R.val[id]) / scale, -1, 1) * hw;
+    const nudged = dv => forwardPass(G, g.inputs, { [g.wrt]: R.val[g.wrt] + dv });
+    const lo = nudged(-g.delta), hi = nudged(g.delta);
+    for (const id of dials) {
+      const ends = [shift(lo, id), 0, shift(hi, id)], bar = $(`g-sweep-${id}`);
+      bar.setAttribute('x', L.pos[id][0] + Math.min(...ends));
+      bar.setAttribute('width', Math.max(...ends) - Math.min(...ends));
+    }
+    // moves the dots and the numbers of the graph; null puts them back
+    g.move = dv => {
+      const val = dv === null ? R.val : nudged(dv);
+      for (const id of dials) $(`g-dot-${id}`).setAttribute('cx', L.pos[id][0] + shift(val, id));
+      for (const id of after) {
+        const t = $(`g-v-${id}`);
+        if (!t) continue;
+        t.innerHTML = svgLab(id, ` = ${dv === null ? plain(val[id]) : val[id].toFixed(scale < 0.5 ? 3 : 2).replace('-', '−')}`);
+        t.classList.toggle('moving', dv !== null);
+      }
+      if (g.moveChart) g.moveChart(dv === null ? g.delta : dv);
+    };
+    renderWiggleNote(L, R, scale);
+
+    $('g-title').textContent = `Level ${g.level + 1} · ${L.formula}`;
+    $('g-pass').className = `pass ${st.pass}`;
+    $('g-pass').textContent = st.pass === 'f' ? 'Forward pass →' : '← Backward pass';
+
+    // one chip for each node in each pass; "local" and "chain" share a chip
+    let chips = '', pass = '';
+    L.steps.forEach((q, i) => {
+      if (q.kind === 'local') return;
+      if (q.pass !== pass) { pass = q.pass; chips += `<span class="${pass === 'f' ? 't-fwd' : 't-bwd'}">${pass === 'f' ? 'Forward' : 'Backward'}</span>`; }
+      const cur = i === g.step || (q.kind === 'chain' && i === g.step + 1);
+      const name = q.kind === 'input' ? 'inputs' : q.pass === 'f' ? q.id : `${d}${out}/${d}${q.id}`;
+      chips += `<button class="chip ${q.pass} ${i < g.step ? 'done' : ''} ${cur ? 'now' : ''}" data-step="${i}" ${cur ? 'aria-current="step"' : ''}>${name}</button>`;
+    });
+    $('g-chips').innerHTML = chips;
+    $('g-prev').disabled = g.step === 0;
+    $('g-next').disabled = g.step === L.steps.length - 1;
+    renderGraphStep(L, R, st);
+    renderMeaning(L, R);
+    if (g.wiggling) g.move(wiggleAt(performance.now()));
+  }
+
+  // ------------------------------------------------------------------
+  // Dials: all of them have the same scale, centered at the current value, so
+  // the distance that one dot moves compared with another is a derivative
+  // ------------------------------------------------------------------
+  function descendants(G, id) {
+    return new Set(pathsFrom(G, id).flat());
+  }
+  // value at the end of the dials: enough for a wiggle of ±Δ in any node, and
+  // the same whatever the node, so that two wiggles can be compared
+  function dialScale(L, R) {
+    let m = 0;
+    for (const id of L.sources) for (const dv of [-g.delta, g.delta]) {
+      const val = forwardPass(L.graph, g.inputs, { [id]: R.val[id] + dv });
+      for (const n of L.graph.nodes) m = Math.max(m, Math.abs(val[n.id] - R.val[n.id]));
+    }
+    if (m < 1e-9) return 1;
+    const mag = Math.pow(10, Math.floor(Math.log10(m)));
+    return [1, 1.2, 1.6, 2, 2.4, 3.2, 4, 5, 6, 8, 10].find(k => k * mag >= m * 0.999) * mag;
+  }
+  function dialSvg(id, x, y, hw, on, pick) {
+    let t = `<g class="dial ${on ? 'on' : ''} ${id === g.wrt ? 'src' : ''} ${pick ? 'g-pick' : ''}" ${pick ? `data-pick="${id}"` : ''}><rect x="${x - hw - 6}" y="${y - 13}" width="${2 * hw + 12}" height="26" fill="transparent"/>`;
+    t += `<line x1="${x - hw}" x2="${x + hw}" y1="${y}" y2="${y}"/>`;
+    for (let i = -4; i <= 4; i++) t += `<line x1="${x + hw * i / 4}" x2="${x + hw * i / 4}" y1="${y - (i % 4 ? 4 : 8)}" y2="${y + (i % 4 ? 4 : 8)}"/>`;
+    return t + `<rect class="sweep" id="g-sweep-${id}" x="${x}" y="${y - 5}" width="0" height="10" rx="4"/><circle class="dot" id="g-dot-${id}" cx="${x}" cy="${y}" r="6"/></g>`;
+  }
+
+  function renderWiggleNote(L, R, scale) {
+    const id = g.wrt, out = L.graph.out, k = R.grad[id], d = uni(L.d);
+    const known = seen(L, 'chain', id) === 2;
+    $('g-wiggle').textContent = g.wiggling ? 'Stop' : 'Wiggle';
+    $('g-wiggle').setAttribute('aria-pressed', String(g.wiggling));
+    $('g-wiggle-note').innerHTML = (g.dials ? `All the dials have the same scale: one tick is ${plain(scale / 4)}. ` : '') + (!known
+      ? `Wiggle ${id} and watch how far the dot of ${out} moves compared with the dot of ${id}. The backward pass computes this ratio.`
+      : Math.abs(k) < 1e-9 ? `At these values ${d}${out}/${d}${id} = 0: a small change in ${id} has almost no effect on ${out}.`
+      : `The dot of ${out} moves about <b>${plain(Math.abs(k))} times</b> as far as the dot of ${id}, ${k > 0 ? 'in the same direction' : 'in the opposite direction'}, because ${d}${out}/${d}${id} = <b class="t-bwd">${plain(k)}</b>.`);
+  }
+
+  const wiggleAt = t => Math.abs(g.delta) * Math.sin((t - g.t0) / 2400 * 2 * Math.PI);
+  function frame(t) {
+    if (!g.wiggling) return;
+    g.move(wiggleAt(t));
+    requestAnimationFrame(frame);
+  }
+  function setWiggle(on) {
+    const start = on && !g.wiggling;
+    g.wiggling = on;
+    if (on && !g.dials) $('g-dials').checked = g.dials = true;
+    if (start) g.t0 = performance.now();
+    renderGraph();
+    if (start) requestAnimationFrame(frame);
+  }
+
+  // product of derivatives along a path of ids [x, v, u]. Stage 1 writes it from
+  // the output to the input, stage 2 from the weight to the loss, as in the slides
+  function pathTex(G, path, D, outerFirst) {
+    const fs = path.slice(1).map((id, i) => D(G.byId[id].label, G.byId[path[i]].label));
+    return (outerFirst ? fs.reverse() : fs).join(' \\cdot ');
+  }
+
+  function renderGraphStep(L, R, st) {
+    const G = L.graph, out = G.out, D = (a, b) => frac(a, b, L.d), hid = hiddenNow();
+    const res = v => (hid ? '\\;?' : bold(fmt(v)));
+    const name = { input: 'Inputs', value: `Forward · node <i>${st.id}</i>`, seed: `Backward · output <i>${st.id}</i>`, local: `Backward · local derivative next to <i>${st.id}</i>`, chain: `Backward · chain rule at <i>${st.id}</i>` }[st.kind];
+    $('g-step-title').innerHTML = name;
+    let tex, note;
+    const pv = n => n.parents.map(q => R.val[q]);
+    if (st.kind === 'input') {
+      tex = G.nodes.filter(n => !n.parents).map(n => `${n.label} = ${bold(fmt(R.val[n.id]))}`).join(', \\quad ');
+      note = `The inputs receive their values. Press <b>Next</b> (or <kbd>→</kbd>) to compute the graph, one node at a time.`;
+    } else if (st.kind === 'value') {
+      const n = G.byId[st.id];
+      tex = `${n.label} = ${n.rhs} = ${n.num(...pv(n))} = ${res(R.val[n.id])}`;
+      note = `The node needs only the values that arrive at it. ${st.id === out ? 'This is the output: the forward pass is complete.' : 'Its result is kept, because the backward pass will use it.'}`;
+    } else if (st.kind === 'seed') {
+      tex = `${D(out, out)} = ${res(1)}`;
+      note = `The backward pass starts at the output. A change in ${out} changes ${out} by the same amount, so this derivative is always 1.`;
+    } else if (st.kind === 'local') {
+      const kids = G.children[st.id];
+      tex = aligned(kids.map(({ id, k }) => {
+        const n = G.byId[id], sub = n.dnum ? n.dnum(...pv(n))[k] : '';
+        const same = /^-?\d+$/.test(n.dtex[k]);
+        return hid ? `${D(id, st.id)} &= \\;?` : `${D(id, st.id)} &= ${same ? '' : n.dtex[k] + ' = '}${sub ? sub + ' = ' : ''}${bold(fmt(R.local[id][k]))}`;
+      }));
+      note = `A local derivative looks at one operation only: how much does ${kids.map(c => c.id).join(' or ')} change when ${st.id} changes? ${[...new Set(kids.map(c => G.byId[c.id].why))].join(' ')}`;
+    } else {
+      const kids = G.children[st.id];
+      const many = kids.length > 1;
+      const sym = kids.map(c => `${D(out, c.id)} \\cdot ${D(c.id, st.id)}`).join(' + ');
+      const num = kids.map(c => `${p(R.grad[c.id])} \\cdot ${p(R.local[c.id][c.k])}`).join(' + ');
+      // next to the output the first factor is 1 and the step is the local derivative
+      tex = aligned([`${D(out, st.id)} &= ${sym}`, `&= ${num} = ${res(R.grad[st.id])}`]);
+      note = many
+        ? `${st.id} reaches the output by ${kids.length} paths (through ${kids.map(c => c.id).join(' and ')}). Each path gives a product, and the products are <b>added</b>.`
+        : `Chain rule: the derivative that already arrived at ${kids[0].id}, times the local derivative between ${st.id} and ${kids[0].id}.`;
+      if (g.step === L.steps.length - 1) note += ' The backward pass is complete: every input has its derivative.';
+    }
+    setTex('g-eq-step', tex);
+    $('g-step-note').innerHTML = hid && st.kind !== 'input' ? 'Compute the missing value, then check it. <b>Next</b> also shows the answer.' : note;
+
+    // answer fields of the "let me compute first" mode
+    const items = stepItems(L, R, st);
+    const key = `${g.level}/${g.step}/${hid}`;
+    const box = $('g-quiz-box');
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.innerHTML = !hid || !items.length ? '' : `<form class="quiz">${items.map((q, i) => {
+        const t = q.den ? `${uni(L.d)}${q.num}/${uni(L.d)}${q.den}` : q.num;
+        return `<label>${t} = <input type="number" step="any" data-i="${i}" aria-label="${t}"></label>`;
+      }).join('')}<button>Check</button><button type="button" class="secondary" id="g-show">Show</button><span class="note" style="margin:0" id="g-quiz-msg" role="status"></span></form>`;
+    }
+
+    const dsym = n => n.parents.map((q, k) => `${D(n.label, q)} = ${n.dtex[k]}`).filter((_, k) => !G.byId[n.parents[k]].noGrad).join(', \\; ');
+    setTex('g-eq-parts', aligned([`${L.fn} &`, ...G.nodes.filter(n => n.parents).map(n => `${n.label} = ${n.rhs} & \\qquad ${hiddenParts() ? '' : dsym(n)}`)]));
+    setTex('g-eq-want', aligned(L.free.map(id => {
+      const ps = pathsFrom(G, id);
+      // an input next to the output needs no chain rule: ∂L/∂c = e
+      const rhs = ps.length === 1 && ps[0].length === 2 ? (hiddenParts() ? '\\;?' : G.byId[out].dtex[G.byId[out].parents.indexOf(id)]) : ps.map(q => pathTex(G, q, D, true)).join(' + ');
+      return `${D(out, id)} &= ${rhs}`;
+    })));
+  }
+  // in the "let me compute first" mode the symbolic derivatives are not given away
+  const hiddenParts = () => g.quiz && !gDone(LEVELS[g.level]);
+
+  function renderMeaning(L, R) {
+    const G = L.graph, out = G.out, d = uni(L.d), D = g.delta;
+    $('g-thead').innerHTML = `<tr><th>Node</th><th>Value</th><th>${d}${out}/${d}node</th><th title="Size of the derivative, compared with the selected node">Sensitivity</th><th>Predicted change of ${out}</th><th>Real change of ${out}</th></tr>`;
+    const known = id => seen(L, 'chain', id) === 2, size = id => Math.abs(R.grad[id]);
+    const top = Math.max(...L.sources.map(size), 1e-9), sel = size(g.wrt);
+    const row = id => {
+      const real = forwardPass(G, g.inputs, { [id]: R.val[id] + D })[out] - R.val[out];
+      const times = known(g.wrt) && sel > 1e-9 ? `×${plain(size(id) / sel, 2)}` : '';
+      return `<tr class="pick ${id === g.wrt ? 'sel' : ''}" data-pick="${id}" tabindex="0"><td>${id}</td><td class="fwd">${plain(R.val[id])}</td>` + (known(id)
+        ? `<td class="bwd">${plain(R.grad[id])}</td><td><div class="sens"><i style="width:${(size(id) / top * 60).toFixed(1)}px"></i><span>${times}</span></div></td><td class="nudge">${plain(R.grad[id])} × ${plain(D)} = ${plain(R.grad[id] * D)}</td><td class="nudge">${plain(real)}</td>`
+        : '<td class="pending">—</td>'.repeat(4)) + '</tr>';
+    };
+    const inner = L.sources.filter(id => !L.free.includes(id));
+    $('g-rows').innerHTML = L.free.map(row).join('') + `<tr class="group"><td colspan="6">Nodes inside the graph</td></tr>` + inner.map(row).join('');
+    // the comparison of the 3Blue1Brown video: the same wiggle in two places
+    const pool = (L.free.length > 1 ? L.free : L.sources).filter(known).sort((a, b) => size(b) - size(a));
+    const [most, least] = [pool[0], pool[pool.length - 1]];
+    $('g-sens-note').innerHTML = pool.length < 2 ? 'When the backward pass has computed two derivatives or more, their sizes can be compared here.'
+      : size(most) < 1e-9 ? `At these values ${out} does not react to small changes.`
+      : size(least) < 1e-9 ? `${out} is most sensitive to <b>${most}</b>. At these values it does not react to a small change in ${least}.`
+      : size(most) / size(least) < 1.005 ? `${out} is equally sensitive to ${pool.join(' and ')}: the same wiggle in any of them has the same effect.`
+      : `Give ${most} and ${least} the same wiggle: the effect of <b>${most}</b> on ${out} is about <b>${plain(size(most) / size(least), 2)} times</b> as large, the ratio between |${plain(R.grad[most])}| and |${plain(R.grad[least])}|.`;
+    const show = !g.quiz || gDone(L);
+    $('g-charts').hidden = !show;
+    $('g-charts-wait').hidden = show;
+    g.moveChart = null;
+    if (!show) return;
+
+    const wrt = g.wrt, n = g.watch, x0 = R.val[wrt];
+    const [lo, hi] = L.inputs[wrt] ? L.inputs[wrt].slice(1) : G.byId[wrt].dom || [Math.floor(x0) - 5, Math.ceil(x0) + 5];
+    const at = v => run(G, g.inputs, n, { [wrt]: v });
+    const f = v => at(v).val[n], df = v => at(v).grad[wrt];
+    const y0 = f(x0), m = df(x0);
+    $('g-ch1-title').innerHTML = `<i>${n}</i> as a function of <i>${wrt}</i>`;
+    $('g-ch2-title').innerHTML = `derivative <i>${d}${n}/${d}${wrt}</i>`;
+
+    const W = 640, H = 360, yd = rangeOf([f], lo, hi);
+    let P = makePlot(W, H, [lo, hi], yd, wrt, n, 'g-clip1');
+    const tan = v => y0 + m * (v - x0);
+    let s = P.s + `<path class="curve" ${P.clip} stroke="var(--fwd)" d="${pathOf(f, lo, hi, P.sx, P.sy)}"/>`;
+    s += `<path class="curve" ${P.clip} stroke="var(--bwd)" stroke-dasharray="7 5" stroke-width="2" d="${pathOf(tan, lo, hi, P.sx, P.sy, 2)}"/>`;
+    s += `<g id="g-nudged" ${P.clip}></g>`;
+    const Q1 = P;
+    g.moveChart = dv => {
+      const X = Q1.sx(x0 + dv), y = Q1.sy(f(x0 + dv));
+      $('g-nudged').innerHTML = Math.abs(dv) < 1e-9 ? '' : `<line stroke="var(--nudge)" stroke-width="2" stroke-dasharray="3 3" x1="${X}" x2="${X}" y1="${y}" y2="${Q1.sy(tan(x0 + dv))}"/><circle cx="${X}" cy="${y}" r="5" fill="var(--nudge)" stroke="var(--panel)" stroke-width="1.5"/>`;
+    };
+    // the label goes to the side that the curve leaves free
+    const dot = (Q, y, c, t, rising) => {
+      const X = Q.sx(x0), Y = Q.sy(y), right = rising ? X < MG.l + 190 : X < W - 190;
+      const up = Y > H - MG.b - 26 || (right !== rising && Y > MG.t + 26);
+      return `<circle cx="${X}" cy="${Y}" r="6" fill="${c}" stroke="var(--panel)" stroke-width="2"/><text class="halo lbl" style="fill:${c}" x="${X + (right ? 11 : -11)}" y="${Y + (up ? -11 : 22)}" text-anchor="${right ? 'start' : 'end'}">${t}</text>`;
+    };
+    s += dot(P, y0, 'var(--fwd)', `${wrt} = ${plain(x0)}, ${n} = ${plain(y0)}`, m > 0);
+    $('g-ch1').innerHTML = s;
+    g.moveChart(D);
+
+    P = makePlot(W, H, [lo, hi], rangeOf([df], lo, hi), wrt, `${d}${n}/${d}${wrt}`, 'g-clip2');
+    $('g-ch2').innerHTML = P.s + `<path class="curve" ${P.clip} stroke="var(--bwd)" d="${pathOf(df, lo, hi, P.sx, P.sy)}"/>` + dot(P, m, 'var(--bwd)', `slope at ${wrt} = ${plain(x0)}: ${plain(m)}`, df(x0 + 1e-3) > m + 1e-9);
+  }
+
+  function goStep(k) {
+    g.step = clampTo(k, 0, LEVELS[g.level].steps.length - 1);
+    g.shown = !g.quiz || g.step === 0;
+    renderGraph();
+  }
+
+  // nodes that depend on the one that changes
+  function listWatch(want) {
+    const G = LEVELS[g.level].graph, after = descendants(G, g.wrt), ns = G.nodes.filter(n => n.parents && n.id !== g.wrt && after.has(n.id));
+    $('g-watch').innerHTML = ns.map(n => `<option value="${n.id}">${n.id} = ${uni(n.rhs).replace('^2', '²')}</option>`).join('');
+    $('g-watch').value = g.watch = ns.some(n => n.id === want) ? want : G.out;
+  }
+
+  let syncG = () => {};
+  function setLevel(i) {
+    const L = LEVELS[i];
+    g.level = i;
+    g.inputs = gInputs[i];
+    g.wiggling = false;
+    g.wrt = L.free[0];
+    $('levels').innerHTML = LEVELS.map((q, k) => `<button data-level="${k}" aria-pressed="${k === i}"><small>Level ${k + 1}</small><b>${q.name}</b><small>${q.formula}</small></button>`).join('');
+    $('level-note').textContent = L.note;
+    const hint = { w: 'weight', b: 'bias', x: 'input', y: 'target' };
+    $('g-sliders').innerHTML = Object.entries(L.inputs).map(([k, [, lo, hi, step]]) => sliderHtml('gi', k, k, i === 4 ? hint[k] : 'input', lo, hi, step || 0.1)).join('');
+    $('g-wrt').innerHTML = L.sources.map(id => `<option>${id}</option>`).join('');
+    listWatch(L.graph.out);
+    syncG();
+    goStep(0);
+  }
+
+  syncG = bindSliders($('g-sliders'), new Proxy({}, { get: (_, k) => g.inputs[k], set: (_, k, v) => { g.inputs[k] = v; return true; } }), () => renderGraph());
+  $('levels').addEventListener('click', e => {
+    const b = e.target.closest('[data-level]');
+    if (!b) return;
+    setLevel(+b.dataset.level);
+    $('levels').children[g.level].focus();
+    setHash();
+  });
+  $('g-chips').addEventListener('click', e => { const b = e.target.closest('[data-step]'); if (b) goStep(+b.dataset.step); });
+  $('g-next').addEventListener('click', () => goStep(g.step + 1));
+  $('g-prev').addEventListener('click', () => goStep(g.step - 1));
+  $('g-quiz').addEventListener('change', e => { g.quiz = e.target.checked; goStep(g.quiz ? 0 : g.step); });
+  $('g-quiz-box').addEventListener('click', e => { if (e.target.id === 'g-show') { g.shown = true; renderGraph(); $('g-next').focus(); } });
+  $('g-quiz-box').addEventListener('submit', e => {
+    e.preventDefault();
+    const L = LEVELS[g.level], items = stepItems(L, run(L.graph, g.inputs), L.steps[g.step]);
+    let ok = true;
+    e.target.querySelectorAll('input').forEach(el => {
+      const want = items[+el.dataset.i].value, v = parseFloat(el.value);
+      const good = isFinite(v) && Math.abs(v - want) <= Math.max(0.006, Math.abs(want) * 0.01);
+      el.className = good ? 'right' : 'wrong';
+      ok = ok && good;
+    });
+    if (ok) { g.shown = true; renderGraph(); $('g-step-note').insertAdjacentHTML('afterbegin', '<b class="t-fwd">Correct.</b> '); $('g-next').focus(); }
+    else $('g-quiz-msg').textContent = 'Not yet. Try again, or press Show.';
+  });
+  $('g-reset').addEventListener('click', () => {
+    for (const [k, v] of Object.entries(LEVELS[g.level].inputs)) g.inputs[k] = v[0];
+    syncG();
+    renderGraph();
+  });
+  bindPair('g-delta', g, 'delta', () => renderGraph());
+  const setWrt = id => { g.wrt = id; $('g-wrt').value = id; listWatch(g.watch); renderGraph(); };
+  $('g-wrt').addEventListener('change', e => setWrt(e.target.value));
+  onPick($('g-rows'), id => { setWrt(id); $('g-rows').querySelector(`[data-pick="${id}"]`).focus(); });
+  $('g-wiggle').addEventListener('click', () => setWiggle(!g.wiggling));
+  $('g-dials').addEventListener('change', e => { g.dials = e.target.checked; if (g.dials) renderGraph(); else setWiggle(false); });
+  // a click on a node or its dial wiggles it, and a second click stops
+  onPick($('g-svg'), id => {
+    const stop = g.wiggling && id === g.wrt;
+    setWrt(id);
+    setWiggle(!stop);
+    $('g-svg').querySelector(`[data-pick="${id}"][tabindex]`).focus();
+  });
+  // the layout is a convenience of each viewer, remembered in this browser
+  function setGraphLayout(v) {
+    g.side = v === 'side';
+    $('g-layout').value = g.side ? 'side' : 'rows';
+    $('g-board').classList.toggle('side', g.side);
+    document.querySelector('main').classList.toggle('wide', g.side && activeTab === 'graph');
+  }
+  $('g-layout').addEventListener('change', e => {
+    setGraphLayout(e.target.value);
+    try { localStorage.setItem('cg-sim-layout', e.target.value); } catch (_) {}
+  });
+  $('g-watch').addEventListener('change', e => { g.watch = e.target.value; renderGraph(); });
+
+  // ==================================================================
+  // STAGE 2 · neurons as computation graphs
+  // ==================================================================
+  // z = Σ wᵢ aᵢ + b, with parents [w₁, a₁, w₂, a₂, …, b]
+  const weightedSum = (id, label, pairs, b) => ({
+    id, label, parents: [...pairs.flat(), b],
+    f: (...v) => { let z = v[v.length - 1]; for (let i = 0; i < v.length - 1; i += 2) z += v[i] * v[i + 1]; return z; },
+    d: (...v) => v.map((_, i) => (i === v.length - 1 ? 1 : i % 2 ? v[i - 1] : v[i + 1]))
+  });
+  const ACT = {
+    sigmoid: { f: sigmoid, d: z => sigmoid(z) * (1 - sigmoid(z)), sym: 'σ', tex: '\\sigma', dtex: 'a(1-a)' },
+    tanh: { f: Math.tanh, d: z => 1 - Math.tanh(z) ** 2, sym: 'tanh', tex: '\\tanh', dtex: '1-a^2' },
+    relu: { f: z => Math.max(0, z), d: z => (z > 0 ? 1 : 0), sym: 'ReLU', tex: '\\mathrm{ReLU}', dtex: '1 \\text{ if } z > 0 \\text{, else } 0' }
+  };
+  const activation = (id, label, z, act) => ({ id, label, parents: [z], f: z => ACT[act].f(z), d: z => [ACT[act].d(z)] });
+  const squaredError = (a, y) => ({ id: 'C', label: 'C_0', parents: [a, y], f: (a, y) => (a - y) ** 2, d: (a, y) => [2 * (a - y), -2 * (a - y)] });
+
+  // ------------------------------------------------------------------
+  // STAGE 2a · one neuron per layer
+  // ------------------------------------------------------------------
+  const CHAIN0 = { a0: 1, w1: 0.8, b1: -0.4, w2: 1.5, b2: -1, y: 1 };
+  const CLAB = { a0: 'a^{[0]}', w1: 'w^{[1]}', b1: 'b^{[1]}', w2: 'w^{[2]}', b2: 'b^{[2]}', y: 'y' };
+  const c = { layers: 1, param: 'w1', delta: 0.5, eta: 1, last: null };
+  const cv = { ...CHAIN0 };
+  const layerNodes = l => [{ id: `w${l}`, label: CLAB[`w${l}`] }, { id: `b${l}`, label: CLAB[`b${l}`] },
+    weightedSum(`z${l}`, `z^{[${l}]}`, [[`w${l}`, `a${l - 1}`]], `b${l}`), activation(`a${l}`, `a^{[${l}]}`, `z${l}`, 'sigmoid')];
+  const CHAINS = [1, 2].map(n => makeGraph([{ id: 'a0', label: CLAB.a0 }, { id: 'y', label: 'y' }, ...layerNodes(1), ...(n === 2 ? layerNodes(2) : []), squaredError(`a${n}`, 'y')], 'C'));
+  const chainParams = () => (c.layers === 1 ? ['w1', 'b1'] : ['w1', 'b1', 'w2', 'b2']);
+
+  // symbolic form of a local derivative in the chain
+  function chainLocalTex(parent, child) {
+    const l = child.slice(1);
+    if (child[0] === 'z') return parent[0] === 'w' ? `a<sup>[${l - 1}]</sup>` : parent[0] === 'b' ? '1' : `w<sup>[${l}]</sup>`;
+    if (child[0] === 'a') return `a<sup>[${l}]</sup>(1 − a<sup>[${l}]</sup>)`;
+    return `2(a<sup>[${c.layers}]</sup> − y)`;
+  }
+  const htmlFrac = (a, b) => `∂${htmlLab(a)}/∂${htmlLab(b)}`;
+
+  function renderChain() {
+    const G = CHAINS[c.layers - 1], R = run(G, cv), N = forwardPass(G, { ...cv, [c.param]: cv[c.param] + c.delta });
+    const path = pathsFrom(G, c.param)[0], on = new Set(path), L = id => G.byId[id].label;
+
+    // diagram: inputs of each z in a row above it, the loss at the bottom
+    const X = { w: 80, a: 225, b: 370 }, pos = {}, dy = 112;
+    let y = 48;
+    for (let l = 1; l <= c.layers; l++) {
+      pos[`w${l}`] = [X.w, y]; pos[`a${l - 1}`] = [X.a, y]; pos[`b${l}`] = [X.b, y];
+      pos[`z${l}`] = [X.a, y += dy];
+      y += dy;
+    }
+    pos[`a${c.layers}`] = [X.a, y]; pos.y = [X.w, y]; pos.C = [X.a, y += dy];
+    $('c-svg').setAttribute('viewBox', `0 0 760 ${y + 46}`);
+    const r = 31;
+    let s = arrowDefs('c'), t = '';
+    for (const n of G.nodes) (n.parents || []).forEach(q => {
+      const A = pos[q], B = pos[n.id], len = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / len, (B[1] - A[1]) / len];
+      const hot = on.has(q) && on.has(n.id);
+      s += `<line class="g-edge ${hot ? 'n' : ''}" x1="${A[0] + u[0] * r}" y1="${A[1] + u[1] * r}" x2="${B[0] - u[0] * (r + 4)}" y2="${B[1] - u[1] * (r + 4)}" marker-end="url(#c-${hot ? 'n' : 'i'})"/>`;
+    });
+    for (const n of G.nodes) {
+      const [x, yy] = pos[n.id], can = !n.parents && n.id !== 'y';
+      const line = !!n.parents;
+      s += `<g ${can ? `class="bar-btn" data-pick="${n.id}" tabindex="0" role="button" aria-label="Nudge ${uni(n.label)}"` : ''}><circle class="g-node ${on.has(n.id) ? 'n' : 'f'} ${n.id === c.param ? 'now' : ''}" cx="${x}" cy="${yy}" r="${r}"/><text class="g-label" style="font-size:21px" x="${x}" y="${yy + 8}">${svgLab(n.label)}</text></g>`;
+      if (!line) {
+        const moved = n.id === c.param && c.delta;
+        t += `<text class="g-val halo" style="font-size:16px;${moved ? 'fill:var(--nudge)' : ''}" x="${x}" y="${yy + r + 19}">${plain(R.val[n.id])}${moved ? ` → ${plain(N[n.id])}` : ''}</text>`;
+        continue;
+      }
+      // number line: z on a symmetric range, a and C₀ from 0 to 1
+      const isZ = n.id[0] === 'z', span = isZ ? Math.max(3, Math.ceil(Math.max(Math.abs(R.val[n.id]), Math.abs(N[n.id])))) : 1;
+      const lo = isZ ? -span : 0, hi = span, x0 = 470, x1 = 735, ly = yy + 8, sx = v => x0 + (clampTo(v, lo, hi) - lo) / (hi - lo) * (x1 - x0);
+      t += `<line class="axis" x1="${x0}" x2="${x1}" y1="${ly}" y2="${ly}"/>`;
+      for (let i = 0; i <= 10; i++) { const xx = x0 + (x1 - x0) * i / 10, h = i % 5 ? 4 : 8; t += `<line class="axis" x1="${xx}" x2="${xx}" y1="${ly - h}" y2="${ly + h}"/>`; }
+      for (const v of [lo, (lo + hi) / 2, hi]) t += `<text x="${sx(v)}" y="${ly + 24}" text-anchor="middle" style="font-size:13px;fill:var(--muted)">${plain(v)}</text>`;
+      const A = sx(R.val[n.id]), B = sx(N[n.id]), moved = on.has(n.id) && c.delta;
+      if (moved && Math.abs(B - A) > 24) t += `<path d="M${A},${ly - 8} Q${(A + B) / 2},${ly - 30} ${B},${ly - 9}" fill="none" stroke="var(--nudge)" stroke-width="2.5" marker-end="url(#c-n)"/>`;
+      t += `<circle cx="${A}" cy="${ly}" r="6" fill="var(--fwd)"/>`;
+      if (moved) t += `<circle cx="${B}" cy="${ly}" r="6" fill="var(--nudge)" stroke="var(--panel)" stroke-width="1.5"/>`;
+      t += `<text x="${x0}" y="${ly - 32}" style="font-size:16px;font-weight:700;fill:var(--fwd)">${svgLab(n.label, ` = ${plain(R.val[n.id])}`)}${moved ? `<tspan style="fill:var(--nudge)">\u00a0→\u00a0${plain(N[n.id])}</tspan>` : ''}</text>`;
+    }
+    $('c-svg').innerHTML = s + t;
+
+    // table of links
+    const ratio = (a, b) => { const den = N[b] - R.val[b]; return Math.abs(den) < 1e-12 ? '—' : plain((N[a] - R.val[a]) / den); };
+    $('c-rows').innerHTML = path.slice(1).map((id, i) => {
+      const q = path[i];
+      return `<tr><td>How much does a nudge to ${htmlLab(L(q))} change ${htmlLab(L(id))}?</td><td class="bwd" style="white-space:nowrap">${htmlFrac(L(id), L(q))} = ${chainLocalTex(q, id) === '1' ? '' : chainLocalTex(q, id) + ' = '}<b>${plain(localOf(G, R, q, id))}</b></td><td class="nudge">${ratio(id, q)}</td></tr>`;
+    }).join('');
+    $('c-foot').innerHTML = `<tr><td>All the links multiplied</td><td class="bwd">${htmlFrac('C_0', L(c.param))} = ${plain(R.grad[c.param])}</td><td class="nudge">${ratio('C', c.param)}</td></tr>`;
+    setTex('c-eq', aligned([
+      `${frac('C_0', L(c.param))} &= ${pathTex(G, path, frac, false)}`,
+      `&= ${path.slice(1).map((id, i) => p(localOf(G, R, path[i], id))).join(' \\cdot ')} = ${bold(fmt(R.grad[c.param]))}`
+    ]));
+    $('c-note').innerHTML = `The local derivatives are exact slopes at the current values. The last column divides the real changes caused by Δ = ${plain(c.delta)}: bring Δ close to 0 and the two columns agree.` +
+      (c.param === 'a0' ? ' The input is data, so training does not change it, but this derivative is what a previous layer would receive.' : '') +
+      (c.layers === 2 && c.param[1] === '1' ? ' A weight of layer 1 reuses the last two factors already computed for layer 2. That is why the pass goes <b>back</b>ward.' : '');
+
+    // gradient bars
+    const ps = chainParams(), W = 560, rh = 44, H = ps.length * rh + 12, mid = 310, mx = Math.max(...ps.map(q => Math.abs(R.grad[q])), 1e-9);
+    $('c-bars').setAttribute('viewBox', `0 0 ${W} ${H}`);
+    $('c-bars').innerHTML = `<line class="axis" x1="${mid}" x2="${mid}" y1="4" y2="${H - 4}"/>` + ps.map((q, i) => {
+      const v = R.grad[q], w = Math.abs(v) / mx * 150, yy = 6 + i * rh, neg = v < 0;
+      return `<g class="bar-btn" data-pick="${q}" tabindex="0" role="button" aria-label="Nudge ${uni(CLAB[q])}"><rect x="0" y="${yy}" width="${W}" height="${rh - 4}" fill="${q === c.param ? 'var(--row-sel)' : 'transparent'}"/>` +
+        `<text class="bar-name" x="10" y="${yy + 26}">${svgLab(`\\partial C_0/\\partial ${CLAB[q]}`)}</text>` +
+        `<rect x="${neg ? mid - w : mid}" y="${yy + 9}" width="${Math.max(w, 1)}" height="${rh - 22}" rx="3" fill="var(--${neg ? 'neg' : 'pos'})"/>` +
+        `<text class="bar-val" x="${neg ? mid + 8 : mid + w + 8}" y="${yy + 26}">${plain(v)}</text></g>`;
+    }).join('');
+
+    const q = ps.includes(c.param) ? c.param : 'w1';
+    setTex('c-eq-step', `${CLAB[q]} \\leftarrow ${CLAB[q]} - \\eta\\, ${frac('C_0', CLAB[q])} = ${fmt(cv[q])} - ${fmt(c.eta)} \\cdot ${p(R.grad[q])} = ${bold(fmt(cv[q] - c.eta * R.grad[q]))}`);
+    $('c-step-note').innerHTML = c.last ? `Last step: C₀ went from ${plain(c.last[0], 4)} to <b>${plain(c.last[1], 4)}</b>.` : `Now C₀ = ${plain(R.val.C, 4)}. The step updates ${ps.length === 2 ? 'the weight and the bias' : 'the two weights and the two biases'} together.`;
+  }
+
+  const syncC = bindSliders($('c-sliders'), cv, () => { c.last = null; renderChain(); });
+  function setLayers(n) {
+    c.layers = n;
+    if (n === 1 && c.param[1] === '2') c.param = 'w1';
+    document.querySelectorAll('[data-layers]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.layers === n)));
+    const hint = { a: 'input', w: 'weight', b: 'bias' };
+    const keys = ['a0', ...chainParams()];
+    $('c-sliders').innerHTML = keys.map(k => sliderHtml('cs', k, CLAB[k], hint[k[0]], -5, 5, 0.05)).join('') + sliderHtml('cs', 'y', 'y', 'target', 0, 1, 1);
+    $('c-param').innerHTML = [...chainParams(), 'a0'].map(k => `<option value="${k}">${{ w: 'weight', b: 'bias', a: 'input' }[k[0]]} ${k[0]} [${k[1]}]</option>`).join('');
+    $('c-param').value = c.param;
+    c.last = null;
+    syncC();
+    renderChain();
+  }
+  const setParam = k => { c.param = k; $('c-param').value = k; renderChain(); };
+  document.querySelectorAll('[data-layers]').forEach(b => b.addEventListener('click', () => setLayers(+b.dataset.layers)));
+  $('c-param').addEventListener('change', e => setParam(e.target.value));
+  for (const id of ['c-svg', 'c-bars']) onPick($(id), k => { setParam(k); $(id).querySelector(`[data-pick="${k}"]`).focus(); });
+  const syncDelta = bindPair('c-delta', c, 'delta', renderChain);
+  const syncEta = bindPair('c-eta', c, 'eta', renderChain);
+  $('c-step').addEventListener('click', () => {
+    const G = CHAINS[c.layers - 1], R = run(G, cv);
+    for (const k of chainParams()) cv[k] -= c.eta * R.grad[k];
+    c.last = [R.val.C, forwardPass(G, cv).C];
+    syncC();
+    renderChain();
+  });
+  $('c-reset').addEventListener('click', () => {
+    Object.assign(cv, CHAIN0);
+    Object.assign(c, { param: 'w1', delta: 0.5, eta: 1, last: null });
+    $('c-param').value = c.param;
+    syncC(); syncDelta(); syncEta();
+    renderChain();
+  });
+
+  // ------------------------------------------------------------------
+  // STAGE 2b · two inputs, three hidden units, one output
+  // ------------------------------------------------------------------
+  const INPUTS = [[0, 0], [0, 1], [1, 0], [1, 1]];
+  const TASKS = { xor: [0, 1, 1, 0], or: [0, 1, 1, 1], and: [0, 0, 0, 1] };
+  const n = { task: 'xor', act: 'sigmoid', eta: 2, seed: 1, ex: 1, step: 0, param: 'w1_12', history: [] };
+  const J = [1, 2, 3], I = [1, 2];
+  let theta = {};
+  // ids: w1_ji is the weight from input i to hidden unit j; w2_j from hidden unit j to the output
+  const PARAMS = [...J.flatMap(j => [`b1_${j}`, ...I.map(i => `w1_${j}${i}`)]), 'b2', ...J.map(j => `w2_${j}`)];
+  const nLab = id => (id === 'b2' ? 'b^{[2]}' : `${id[0]}_{${id.slice(3)}}^{[${id[1]}]}`);
+
+  const NETS = Object.fromEntries(Object.keys(ACT).map(act => [act, makeGraph([
+    ...PARAMS.map(id => ({ id, label: nLab(id) })), { id: 'x1', label: 'x_1' }, { id: 'x2', label: 'x_2' }, { id: 'y', label: 'y' },
+    ...J.map(j => weightedSum(`z1_${j}`, `z_${j}^{[1]}`, I.map(i => [`w1_${j}${i}`, `x${i}`]), `b1_${j}`)),
+    ...J.map(j => activation(`a1_${j}`, `a_${j}^{[1]}`, `z1_${j}`, act)),
+    weightedSum('z2', 'z^{[2]}', J.map(j => [`w2_${j}`, `a1_${j}`]), 'b2'),
+    activation('a2', 'a^{[2]}', 'z2', 'sigmoid'),
+    squaredError('a2', 'y')
+  ], 'C')]));
+  const net = () => NETS[n.act];
+  const example = k => ({ x1: INPUTS[k][0], x2: INPUTS[k][1], y: TASKS[n.task][k] });
+  const runExample = (k, th = theta) => run(net(), { ...th, ...example(k) });
+
+  function random(seed) {                              // mulberry32
+    let a = seed * 2654435761 >>> 0;
+    return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  function initNet() {
+    const rnd = random(n.seed);
+    theta = Object.fromEntries(PARAMS.map(k => [k, Math.round((rnd() * 3 - 1.5) * 10) / 10 || 0.1]));
+    n.history = [cost()];
+    n.step = 0;
+  }
+  const cost = (th = theta) => INPUTS.reduce((s, _, k) => s + forwardPass(net(), { ...th, ...example(k) }).C, 0) / 4;
+  // gradient descent with the average derivative of the given examples
+  function updated(examples) {
+    const Rs = examples.map(k => runExample(k));
+    return Object.fromEntries(PARAMS.map(q => [q, theta[q] - n.eta * Rs.reduce((s, R) => s + R.grad[q], 0) / Rs.length]));
+  }
+  function train(examples, times) {
+    for (let i = 0; i < times; i++) { theta = updated(examples); n.history.push(cost()); }
+    renderNetwork();
+  }
+
+  const NSTEPS = [
+    ['f', 'x', 'Input a[0]'], ['f', 'z1', 'z[1]'], ['f', 'a1', 'a[1]'], ['f', 'z2', 'z[2]'], ['f', 'a2', 'a[2]'], ['f', 'C', 'loss'],
+    ['b', 'da2', '∂C₀/∂a[2]'], ['b', 'dz2', '∂C₀/∂z[2]'], ['b', 'dw2', '∂C₀/∂W[2], b[2]'], ['b', 'da1', '∂C₀/∂a[1]'], ['b', 'dz1', '∂C₀/∂z[1]'], ['b', 'dw1', '∂C₀/∂W[1], b[1]'],
+    ['u', 'upd', 'update']
+  ];
+  const nAt = name => n.step >= NSTEPS.findIndex(s => s[1] === name);
+
+  function renderNetwork() {
+    const G = net(), R = runExample(n.ex), ex = example(n.ex), V = R.val, D = R.grad;
+    // table and cost
+    $('n-rows').innerHTML = INPUTS.map(([a, b], k) => {
+      const v = runExample(k).val;
+      return `<tr class="pick ${k === n.ex ? 'sel' : ''}" data-pick="${k}" tabindex="0"><td>${k + 1}</td><td>${a}</td><td>${b}</td><td>${TASKS[n.task][k]}</td><td class="fwd">${v.a2.toFixed(3)}</td><td>${v.C.toFixed(4)}</td></tr>`;
+    }).join('');
+    $('n-foot').innerHTML = `<tr><td colspan="5">Cost C (average)</td><td>${cost().toFixed(4)}</td></tr>`;
+    renderCost();
+    renderNetSvg(G, R);
+
+    const [pass, key] = NSTEPS[n.step];
+    $('n-title').textContent = `Example ${n.ex + 1}: x = (${ex.x1}, ${ex.x2}), target y = ${ex.y}`;
+    $('n-pass').className = `pass ${pass}`;
+    $('n-pass').textContent = { f: 'Forward pass →', b: '← Backward pass', u: 'Update' }[pass];
+    let prev = '';
+    $('n-chips').innerHTML = NSTEPS.map(([ps, , t], i) => {
+      const head = ps !== prev && ps !== 'u' ? `<span class="${ps === 'f' ? 't-fwd' : 't-bwd'}">${ps === 'f' ? 'Forward' : 'Backward'}</span>` : '';
+      prev = ps;
+      return `${head}<button class="chip ${ps} ${i < n.step ? 'done' : ''} ${i === n.step ? 'now' : ''}" data-step="${i}" ${i === n.step ? 'aria-current="step"' : ''}>${t.replace(/\[(\d)\]/g, '<sup>[$1]</sup>')}</button>`;
+    }).join('');
+    $('n-prev').disabled = n.step === 0;
+    $('n-next').disabled = n.step === NSTEPS.length - 1;
+    $('n-step-title').textContent = { f: 'Forward', b: 'Backward', u: 'Gradient descent' }[pass] + ' · current step';
+    const [tex, note] = netStep(key, V, D, R);
+    setTex('n-eq-step', tex);
+    $('n-step-note').innerHTML = note;
+
+    // the selected weight
+    const path = pathsFrom(G, n.param)[0], lab = G.byId[n.param].label;
+    const lines = [`${frac('C_0', lab)} &= ${pathTex(G, path, frac, false)}`];
+    if (nAt(n.param[1] === '2' ? 'dw2' : 'dw1')) lines.push(`&= ${path.slice(1).map((id, i) => p(localOf(G, R, path[i], id))).join(' \\cdot ')} = ${bold(fmt(D[n.param]))}`);
+    setTex('n-eq-path', aligned(lines));
+    $('n-path-note').innerHTML = (n.param[1] === '1'
+      ? 'Five links, from the weight to the loss. Layer 2 already computed the last two, and the backward pass reuses them for every weight of layer 1.'
+      : 'Three links, from the weight to the loss: the same chain as in stage 2a.') +
+      (lines.length === 1 ? ' The numbers appear when the backward pass reaches this layer.' : '');
+  }
+
+  const vec = a => `\\begin{bmatrix} ${a.map(v => fmt(v)).join(' \\\\ ')} \\end{bmatrix}`;
+  const mat = rows => `\\begin{bmatrix} ${rows.map(r => r.map(v => fmt(v)).join(' & ')).join(' \\\\ ')} \\end{bmatrix}`;
+  function netStep(key, V, D, R) {
+    const W1 = f => J.map(j => I.map(i => f(`w1_${j}${i}`))), B1 = f => J.map(j => f(`b1_${j}`)), W2 = f => [J.map(j => f(`w2_${j}`))];
+    const th = k => theta[k], dd = k => D[k], col = (o, pre) => J.map(j => o[`${pre}_${j}`]);
+    const act = ACT[n.act], a0 = [V.x1, V.x2], dC = x => frac('C_0', x);
+    const slope1 = J.map(j => R.local[`a1_${j}`][0]);
+    switch (key) {
+      case 'x': return [`a^{[0]} = x = ${vec(a0)}`, 'The example enters the input layer. The dashed node x₀ = 1 carries the bias. Press <b>Next</b> (or <kbd>→</kbd>) to continue.'];
+      case 'z1': return [aligned([`z^{[1]} &= W^{[1]} a^{[0]} + b^{[1]}`, `&= ${mat(W1(th))} ${vec(a0)} + ${vec(B1(th))} = ${vec(col(V, 'z1'))}`]), 'Each hidden unit multiplies the inputs by its weights (one row of W<sup>[1]</sup>) and adds its bias.'];
+      case 'a1': return [`a^{[1]} = g^{[1]}(z^{[1]}) = ${act.tex}\\!\\left(${vec(col(V, 'z1'))}\\right) = ${vec(col(V, 'a1'))}`, 'The activation function is applied to each hidden unit separately.'];
+      case 'z2': return [aligned([`z^{[2]} &= W^{[2]} a^{[1]} + b^{[2]}`, `&= ${mat(W2(th))} ${vec(col(V, 'a1'))} ${signed(theta.b2)} = ${bold(fmt(V.z2))}`]), 'The output unit does the same with the activations of the hidden layer.'];
+      case 'a2': return [`a^{[2]} = \\sigma(z^{[2]}) = \\sigma(${fmt(V.z2)}) = ${bold(fmt(V.a2))}`, 'The output of the network, between 0 and 1.'];
+      case 'C': return [`C_0 = (a^{[2]} - y)^2 = (${fmt(V.a2)} ${signed(-V.y)})^2 = ${bold(fmt(V.C, 4))}`, 'The loss of this example. It is the last node of the graph, and the backward pass starts from it.'];
+      case 'da2': return [`${dC('a^{[2]}')} = 2(a^{[2]} - y) = 2 \\cdot (${fmt(V.a2)} ${signed(-V.y)}) = ${bold(fmt(D.a2))}`, D.a2 < 0 ? 'Negative: the output is below the target, and increasing it would reduce the loss.' : 'Positive: the output is above the target, and decreasing it would reduce the loss.'];
+      case 'dz2': return [aligned([`${dC('z^{[2]}')} &= ${frac('a^{[2]}', 'z^{[2]}')} \\cdot ${dC('a^{[2]}')}`, `&= a^{[2]}(1 - a^{[2]}) \\cdot ${dC('a^{[2]}')} = ${fmt(R.local.a2[0])} \\cdot ${p(D.a2)} = ${bold(fmt(D.z2))}`]), 'One step back through the sigmoid. All the derivatives of the previous layers will be multiplied by this number.'];
+      case 'dw2': return [aligned([`${dC('W^{[2]}')} &= ${dC('z^{[2]}')} \\cdot a^{[1]\\,T} = ${p(D.z2)} \\cdot ${mat([col(V, 'a1')])}`, `&= ${mat(W2(dd))}`, `${dC('b^{[2]}')} &= ${dC('z^{[2]}')} = ${fmt(D.b2)}`]), 'A weight multiplies an activation, so its derivative depends on that activation: a hidden unit with a large output makes its weight matter more. The bias has local derivative 1.'];
+      case 'da1': return [aligned([`${dC('a^{[1]}')} &= W^{[2]\\,T} \\cdot ${dC('z^{[2]}')}`, `&= ${vec(W2(th)[0])} \\cdot ${p(D.z2)} = ${vec(col(D, 'a1'))}`]), 'The error crosses to the hidden layer through the same weights used in the forward pass. Each hidden unit receives its share.'];
+      case 'dz1': return [aligned([`${dC('z^{[1]}')} &= g^{[1]}{}'(z^{[1]}) \\odot ${dC('a^{[1]}')}`, `&= ${vec(slope1)} \\odot ${vec(col(D, 'a1'))} = ${vec(col(D, 'z1'))}`]), `One step back through the activation, unit by unit (⊙ multiplies element by element). Here g<sup>[1]</sup>′ is ${{ sigmoid: 'a(1 − a)', tanh: '1 − a²', relu: '1 when z > 0, otherwise 0: a unit that is off passes nothing back' }[n.act]}.`];
+      case 'dw1': return [aligned([`${dC('W^{[1]}')} &= ${dC('z^{[1]}')} \\cdot a^{[0]\\,T} = ${vec(col(D, 'z1'))} ${mat([a0])} = ${mat(W1(dd))}`, `${dC('b^{[1]}')} &= ${dC('z^{[1]}')} = ${vec(B1(dd))}`]), 'The same rule as in layer 2. ' + (V.x1 && V.x2 ? '' : 'An input equal to 0 gives derivative 0: that weight had no part in this output. ') + 'Now every weight and bias has its derivative.'];
+      default: {
+        const nt = updated([n.ex]), nk = k => nt[k], after = forwardPass(net(), { ...nt, ...example(n.ex) }).C;
+        return [aligned([`W^{[1]} &\\leftarrow W^{[1]} - \\eta\\, ${dC('W^{[1]}')} = ${mat(W1(nk))}`, `b^{[1]} &\\leftarrow ${vec(B1(nk))}, \\quad W^{[2]} \\leftarrow ${mat(W2(nk))}, \\quad b^{[2]} \\leftarrow ${fmt(nt.b2)}`]),
+          `The diagram shows the new weights, with η = ${plain(n.eta)}. With them, the loss of this example would go from ${V.C.toFixed(4)} to <b>${after.toFixed(4)}</b> and the cost of the four examples from ${cost().toFixed(4)} to <b>${cost(nt).toFixed(4)}</b>. Press <b>Update with this example</b> to apply the change.`];
+      }
+    }
+  }
+
+  function renderNetSvg(G, R) {
+    const V = R.val, D = R.grad, r = 32;
+    const ip = [[90, 170], [90, 310], [90, 450]], hp = [[500, 46], [500, 186], [500, 326], [500, 466]], op = [820, 310], cp = [1050, 310], yp = [1050, 130];
+    const upd = nAt('upd'), nt = upd ? updated([n.ex]) : null;
+    const edges = [];
+    for (const i of [0, 1, 2]) for (const j of J) edges.push({ id: i ? `w1_${j}${i}` : `b1_${j}`, A: ip[i], B: hp[j], t: 0.25, l: 1 });
+    for (const j of [0, 1, 2, 3]) edges.push({ id: j ? `w2_${j}` : 'b2', A: hp[j], B: op, t: 0.42, l: 2 });
+    const maxOf = (l, f) => Math.max(1e-9, ...edges.filter(e => e.l === l).map(e => Math.abs(f(e.id))));
+    let s = arrowDefs('n'), badges = '';
+    const seg = (A, B, ra, rb) => { const L = Math.hypot(B[0] - A[0], B[1] - A[1]), u = [(B[0] - A[0]) / L, (B[1] - A[1]) / L]; return `x1="${A[0] + u[0] * ra}" y1="${A[1] + u[1] * ra}" x2="${B[0] - u[0] * rb}" y2="${B[1] - u[1] * rb}"`; };
+    for (const e of edges) {
+      const used = nAt(`z${e.l}`), back = nAt(`dw${e.l}`);
+      const value = back && !upd ? D[e.id] : upd ? nt[e.id] : theta[e.id];
+      const w = used ? 1.2 + 5 * Math.abs(value) / maxOf(e.l, k => (back && !upd ? D[k] : upd ? nt[k] : theta[k])) : 1.6;
+      const sel = e.id === n.param, hot = sel || (n.param[1] === '1' && e.id === `w2_${n.param[3]}`);
+      const col = !used ? 'idle' : value < 0 ? 'neg' : 'pos', mk = { idle: 'i', neg: 'm', pos: 'p' }[col];
+      if (hot) s += `<line ${seg(e.A, e.B, r, r + 4)} stroke="var(--nudge)" stroke-width="${w + 7}" opacity=".35"/>`;
+      s += `<line ${seg(e.A, e.B, r, r + 4)} stroke="var(--${col})" stroke-width="${w.toFixed(2)}" marker-end="url(#n-${mk})"/><line class="hit" data-pick="${e.id}" ${seg(e.A, e.B, r, r)}/>`;
+      const x = e.A[0] + (e.B[0] - e.A[0]) * e.t, y = e.A[1] + (e.B[1] - e.A[1]) * e.t, txt = plain(value, Math.abs(value) < 0.1 ? 3 : 2);
+      const c = upd ? 'accent' : back ? 'bwd' : used ? 'fwd' : 'muted', bw = txt.length * 8 + 14;
+      badges += `<g class="badge" data-pick="${e.id}"><title>${uni(nLab(e.id)).replace(/[_{}^]/g, '')}</title><rect x="${x - bw / 2}" y="${y - 12}" width="${bw}" height="24" rx="5" style="stroke:var(--${sel ? 'nudge' : c});${sel ? 'stroke-width:3' : ''}"/><text x="${x}" y="${y + 5}" style="fill:var(--${c})">${txt}</text></g>`;
+    }
+    s += `<line class="g-edge" ${seg(op, cp, r, r + 4)} marker-end="url(#n-i)"/><line class="g-edge" ${seg(yp, cp, r, r + 4)} marker-end="url(#n-i)"/>` + badges;
+
+    const node = ([x, y], label, cls = '', size = 21) => `<circle class="g-node ${cls}" cx="${x}" cy="${y}" r="${r}"/><text class="g-label" style="font-size:${size}px" x="${x}" y="${y + 7}">${svgLab(label)}</text>`;
+    const blue = ([x, y], txt) => `<text class="g-val halo" style="font-size:15px" x="${x}" y="${y - r - 9}">${txt}</text>`;
+    const red = ([x, y], k, what, v) => `<text class="g-grad halo" style="font-size:15px" text-anchor="middle" x="${x}" y="${y + r + 18 + k * 18}">${svgLab(`\\partial C_0/\\partial ${what}`, ` = ${plain(v)}`)}</text>`;
+    s += node(ip[0], 'x_0=1', 'dashed', 16) + node(ip[1], 'x_1', 'f') + node(ip[2], 'x_2', 'f') + blue(ip[1], V.x1) + blue(ip[2], V.x2);
+    s += node(hp[0], 'h_0=1', 'dashed', 16);
+    const sym = ACT[n.act].sym;
+    for (const j of J) {
+      const q = hp[j];
+      s += node(q, `${sym}_${j}`, nAt('da1') ? 'b' : nAt('z1') ? 'f' : '', sym.length > 1 ? 15 : 21);
+      if (nAt('z1')) s += blue(q, `z = ${plain(V[`z1_${j}`])}${nAt('a1') ? `, a = ${plain(V[`a1_${j}`])}` : ''}`);
+      if (nAt('da1') && !upd) s += red(q, 0, 'a', D[`a1_${j}`]);
+      if (nAt('dz1') && !upd) s += red(q, 1, 'z', D[`z1_${j}`]);
+    }
+    s += node(op, '\\sigma', nAt('da2') ? 'b' : nAt('z2') ? 'f' : '');
+    if (nAt('z2')) s += blue(op, `z = ${plain(V.z2)}${nAt('a2') ? `, a = ${plain(V.a2)}` : ''}`);
+    if (nAt('da2') && !upd) s += red(op, 0, 'a', D.a2);
+    if (nAt('dz2') && !upd) s += red(op, 1, 'z', D.z2);
+    s += node(yp, 'y', 'f') + blue(yp, V.y) + node(cp, 'C_0', nAt('da2') ? 'b' : nAt('C') ? 'f' : '');
+    if (nAt('C')) s += `<text class="g-val halo" style="font-size:16px" x="${cp[0]}" y="${cp[1] + r + 20}">${svgLab('C_0', ` = ${V.C.toFixed(4)}`)}</text>`;
+    const cap = (x, y, t) => `<text x="${x}" y="${y}" text-anchor="middle" style="font-size:19px;font-weight:600;fill:var(--muted)">${svgLab(t)}</text>`;
+    s += cap(90, 586, 'a^{[0]}') + cap(290, 586, 'W^{[1]}, b^{[1]}') + cap(500, 586, 'a^{[1]}') + cap(665, 586, 'W^{[2]}, b^{[2]}') + cap(820, 586, 'a^{[2]}');
+    $('n-svg').innerHTML = s;
+  }
+
+  function renderCost() {
+    const h = n.history, W = 640, H = 300, N = Math.max(10, h.length - 1), top = Math.max(0.3, ...h) * 1.08;
+    const P = makePlot(W, H, [0, N], [0, top], 'updates', 'cost C', 'n-clip');
+    const step = Math.max(1, Math.floor(h.length / 600));
+    let d = '';
+    h.forEach((v, i) => { if (i % step === 0 || i === h.length - 1) d += `${d ? 'L' : 'M'}${P.sx(i).toFixed(1)},${P.sy(v).toFixed(1)}`; });
+    $('n-cost').innerHTML = P.s + `<path class="curve" stroke="var(--accent)" d="${d}"/><circle cx="${P.sx(h.length - 1)}" cy="${P.sy(h[h.length - 1])}" r="5" fill="var(--accent)"/>`;
+    const ok = INPUTS.filter((_, k) => (runExample(k).val.a2 >= 0.5) === (TASKS[n.task][k] === 1)).length;
+    $('n-cost-note').textContent = `${h.length - 1} updates, cost ${h[h.length - 1].toFixed(4)}. With outputs of 0.5 or more read as 1, ${ok} of the 4 examples are correct.`;
+  }
+
+  const goNet = k => { n.step = clampTo(k, 0, NSTEPS.length - 1); renderNetwork(); };
+  $('n-chips').addEventListener('click', e => { const b = e.target.closest('[data-step]'); if (b) goNet(+b.dataset.step); });
+  $('n-next').addEventListener('click', () => goNet(n.step + 1));
+  $('n-prev').addEventListener('click', () => goNet(n.step - 1));
+  onPick($('n-rows'), k => { n.ex = +k; renderNetwork(); $('n-rows').querySelector(`[data-pick="${k}"]`).focus(); });
+  $('n-param').innerHTML = PARAMS.map(id => `<option value="${id}">${id === 'b2' ? 'b [2]: bias of the output' : id[0] === 'b' ? `b${id[3]} [1]: bias of hidden unit ${id[3]}` : id[1] === '1' ? `w${id.slice(3)} [1]: from x${id[4]} to hidden unit ${id[3]}` : `w${id[3]} [2]: from hidden unit ${id[3]} to the output`}</option>`).join('');
+  $('n-param').value = n.param;
+  const setNetParam = k => { n.param = k; $('n-param').value = k; renderNetwork(); };
+  $('n-param').addEventListener('change', e => setNetParam(e.target.value));
+  onPick($('n-svg'), setNetParam);
+  const restart = () => { initNet(); renderNetwork(); };
+  $('n-task').addEventListener('change', e => { n.task = e.target.value; restart(); });
+  $('n-act').addEventListener('change', e => { n.act = e.target.value; restart(); });
+  bindPair('n-eta', n, 'eta', () => renderNetwork());
+  $('n-restart').addEventListener('click', restart);
+  $('n-new').addEventListener('click', () => { n.seed++; restart(); });
+  $('n-one').addEventListener('click', () => train([n.ex], 1));
+  $('n-all').addEventListener('click', () => train([0, 1, 2, 3], 1));
+  $('n-train').addEventListener('click', () => train([0, 1, 2, 3], 500));
+
+  // ==================================================================
+  // Verification: compares every derivative of the page, at the current values,
+  // with a numerical one. Call gradientCheck() in the browser's console.
+  // ==================================================================
+  function gradientCheck(h = 1e-5) {
+    const cases = [...LEVELS.map((L, i) => [`level ${i + 1}`, L.graph, gInputs[i]]),
+      ...CHAINS.map((G, i) => [`chain, ${i + 1} layer(s)`, G, cv]),
+      ...Object.entries(NETS).map(([a, G]) => [`network, ${a}`, G, { ...theta, ...example(n.ex) }])];
+    return cases.map(([name, G, v]) => {
+      const { grad } = run(G, v);
+      const errs = G.nodes.filter(q => !q.parents).map(q => Math.abs(grad[q.id] -
+        (forwardPass(G, { ...v, [q.id]: v[q.id] + h })[G.out] - forwardPass(G, { ...v, [q.id]: v[q.id] - h })[G.out]) / (2 * h)));
+      return { name, maxError: Math.max(...errs) };
+    });
+  }
+
+  // ==================================================================
+  // Tabs (kept in the URL hash: #graph-1 … #graph-5, #chain, #network)
+  // ==================================================================
+  const TABS = ['graph', 'chain', 'network'];
+  let activeTab = 'graph';
+  const setHash = () => history.replaceState(null, '', activeTab === 'graph' ? `#graph-${g.level + 1}` : `#${activeTab}`);
+  function showTab(name, focus = false) {
+    activeTab = TABS.includes(name) ? name : 'graph';
+    for (const t of TABS) {
+      const btn = $(`tab-${t}`);
+      btn.setAttribute('aria-selected', String(t === activeTab));
+      btn.tabIndex = t === activeTab ? 0 : -1;
+      $(`panel-${t}`).hidden = t !== activeTab;
+    }
+    if (focus) $(`tab-${activeTab}`).focus();
+    if (activeTab !== 'graph' && g.wiggling) setWiggle(false);
+    setGraphLayout(g.side ? 'side' : 'rows');
+    setHash();
+  }
+  function fromHash() {
+    const [name, lv] = location.hash.slice(1).split('-');
+    const i = clampTo((parseInt(lv, 10) || 1) - 1, 0, LEVELS.length - 1);
+    if (name === 'graph' && i !== g.level) setLevel(i);
+    showTab(name);
+  }
+  for (const btn of document.querySelectorAll('[role=tab]')) {
+    btn.addEventListener('click', () => showTab(btn.dataset.tab));
+    btn.addEventListener('keydown', e => {
+      const i = TABS.indexOf(activeTab);
+      if (e.key === 'ArrowRight') showTab(TABS[(i + 1) % TABS.length], true);
+      else if (e.key === 'ArrowLeft') showTab(TABS[(i + TABS.length - 1) % TABS.length], true);
+    });
+  }
+  window.addEventListener('hashchange', fromHash);
+
+  // ← and → move through the steps, except in a field or on the tabs
+  document.addEventListener('keydown', e => {
+    if (e.target.matches('input, select, textarea, [role=tab]') || e.ctrlKey || e.altKey || e.metaKey) return;
+    const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!k || activeTab === 'chain') return;
+    e.preventDefault();
+    if (activeTab === 'graph') goStep(g.step + k); else goNet(n.step + k);
+  });
+
+  function renderAll() { renderGraph(); renderChain(); renderNetwork(); }
+  try { g.side = localStorage.getItem('cg-sim-layout') === 'side'; } catch (_) {}
+  setLevel(0);
+  setLayers(1);
+  initNet();
+  fromHash();
+  renderAll();
+
+  // re-render the equations once MathJax is ready
+  window.addEventListener('load', () => {
+    if (window.MathJax && MathJax.startup) {
+      MathJax.startup.promise.then(() => {
+        // CSS that MathJax needs for its SVG output (hides the duplicate MathML copy)
+        document.head.appendChild(MathJax.svgStylesheet());
+        texCache.clear();
+        renderAll();
+      });
+    }
+  });
+</script>
+</body>
+</html>
