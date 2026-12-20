@@ -677,11 +677,12 @@
         <div class="chart-cell">
           <div class="chart-opts">
             <label><input type="checkbox" id="loss3d-chk" data-key="loss3d"> Show the 3D loss surface (w, b, L)</label>
+            <label><input type="checkbox" id="loss-arrows-chk" data-key="lossArrows"> Show the tangent and the loss increase / decrease arrows</label>
             <button class="secondary" data-reset-view="loss" data-loss3d hidden>Reset view</button>
           </div>
           <div class="charts2" id="loss-charts">
-            <svg class="chart" id="chart-loss-w" viewBox="0 0 640 360" role="img" aria-label="Loss as a function of the weight, bias fixed, with tangent and descent arrows"></svg>
-            <svg class="chart" id="chart-loss-b" viewBox="0 0 640 360" role="img" aria-label="Loss as a function of the bias, weight fixed, with tangent and descent arrows"></svg>
+            <svg class="chart" id="chart-loss-w" viewBox="0 0 640 360" role="img" aria-label="Loss as a function of the weight, bias fixed, with its slope and the gradient step"></svg>
+            <svg class="chart" id="chart-loss-b" viewBox="0 0 640 360" role="img" aria-label="Loss as a function of the bias, weight fixed, with its slope and the gradient step"></svg>
             <div class="chart3d" data-loss3d hidden>
               <svg class="chart" id="chart-loss-3d" data-rot="loss" viewBox="0 0 640 480" role="img" aria-label="Loss surface over the weight and the bias, with the current point and the gradient step; drag to rotate"></svg>
               <p class="note">Drag to rotate. The two blue curves are the charts over w and over b: cuts of this surface through the current point. On each thin level line the loss is constant. In the (w, b) plane, the gradient step crosses these lines at a right angle: the direction in which the loss falls fastest.</p>
@@ -689,9 +690,9 @@
           </div>
           <div class="legend">
             <span><i style="background:var(--curve)"></i>L<sub>CE</sub></span>
-            <span><i style="background:var(--tangent)"></i>tangent (partial derivative)</span>
-            <span><i style="background:var(--up)"></i>loss increases</span>
-            <span><i style="background:var(--down)"></i>loss decreases</span>
+            <span data-loss-arrows><i style="background:var(--tangent)"></i>tangent (partial derivative)</span>
+            <span data-loss-arrows><i style="background:var(--up)"></i>loss increases</span>
+            <span data-loss-arrows><i style="background:var(--down)"></i>loss decreases</span>
             <span><i class="dot" style="background:var(--next)"></i>new point (w<sup>t+1</sup>, b<sup>t+1</sup>)</span>
             <span data-loss3d hidden><i style="background:var(--muted)"></i>level lines (3D)</span>
             <span><i class="dash next"></i>the curve after the step</span>
@@ -800,7 +801,7 @@
     // one input (tabs 1, 2, 3, 4)
     w: 1, b: 0, x: 1.5, xmin: -6, xmax: 6,
     // loss and gradient (tab 3)
-    eta: 0.5, y: 1, wspan: 5, follow: true, loss3d: false,
+    eta: 0.5, y: 1, wspan: 5, follow: true, loss3d: false, lossArrows: true,
     // two inputs (tabs 1, 2, 4)
     w1: 1, w2: -0.6, b2: 0.5, x1: 1.5, x2: 1, xspan: 5,
     // display: decision regions, range of z, one or two inputs (tabs 2 and 4)
@@ -1318,12 +1319,12 @@
     const L = lossOf(z(v), y), LNew = lossOf(zNew(vNew), y);
     const px = P.sx(v), py = P.sy(L);
 
-    // tangent line L(v) + grad·(u − v)
+    // optional tangent line L(v) + grad·(u − v)
     const half = (d[1] - d[0]) * 0.225, t0 = v - half, t1 = v + half;
-    s += `<line class="tangent" ${P.clip} x1="${P.sx(t0)}" y1="${P.sy(L + grad * (t0 - v))}" x2="${P.sx(t1)}" y2="${P.sy(L + grad * (t1 - v))}"/>`;
+    if (o.arrows) s += `<line class="tangent" ${P.clip} x1="${P.sx(t0)}" y1="${P.sy(L + grad * (t0 - v))}" x2="${P.sx(t1)}" y2="${P.sy(L + grad * (t1 - v))}"/>`;
 
-    // arrows along the tangent, in screen space
-    if (Math.abs(grad) > 1e-9) {
+    // optional arrows along the tangent (same option), in screen space
+    if (o.arrows && Math.abs(grad) > 1e-9) {
       let dx = P.sx(v + 1) - px, dy = P.sy(L + grad) - py;
       const n = Math.hypot(dx, dy);
       dx /= n; dy /= n;
@@ -1513,8 +1514,9 @@
       // the loss is convex, so its maximum over a range is at one of the ends
       const ends = [overW, overB].flatMap(o => o.d.map(v => lossOf(o.z(v), y)));
       const lmax = Math.max(1.1 * Math.max(...ends), 0.5);
-      $('chart-loss-w').innerHTML = lossSlice('c3w', { ...overW, lmax });
-      $('chart-loss-b').innerHTML = lossSlice('c3b', { ...overB, lmax });
+      $('chart-loss-w').innerHTML = lossSlice('c3w', { ...overW, lmax, arrows: state.lossArrows });
+      $('chart-loss-b').innerHTML = lossSlice('c3b', { ...overB, lmax, arrows: state.lossArrows });
+      for (const el of document.querySelectorAll('[data-loss-arrows]')) el.hidden = !state.lossArrows;
 
       // optional 3D view of the same loss over both parameters
       $('loss-charts').classList.toggle('with3d', state.loss3d);

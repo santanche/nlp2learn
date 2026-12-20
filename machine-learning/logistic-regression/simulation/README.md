@@ -106,6 +106,9 @@ charts over the parameters, each with its equations and the current numbers:
    arrows for the directions in which the loss rises and falls, and the step
    w ← w − η·∂L/∂w, b ← b − η·∂L/∂b to the new point. The two charts share the
    vertical scale, so their slopes can be compared. A note explains the step.
+   **Show the tangent and the loss increase / decrease arrows**, a checkbox in
+   this section (on by default), shows or hides the tangent line and the red and
+   green arrows in both charts. The slope value stays visible.
 
 Each chart of a pair is a **slice**: it varies one parameter and keeps the
 other at its current value (written on the axis title). A gradient step
@@ -135,7 +138,7 @@ side of its label, however large η is.
 
 Controls: w, b, x, range of x, learning rate η, true label y, range of w and b
 (charts 2–3) with *Center on current w and b*, shading (chart 1), layout, the
-3D loss surface (chart 3), and
+3D loss surface, the tangent and loss increase / decrease arrows (chart 3), and
 **Take gradient step**, which applies one step to both w and b.
 
 *Layout* chooses between "each chart with its equations" (rows) and "charts
@@ -267,7 +270,7 @@ the result, and the predicted class is stated where relevant.
 ```js
 const DEFAULTS = {
   w: 1, b: 0, x: 1.5, xmin: -6, xmax: 6,             // one-input model
-  eta: 0.5, y: 1, wspan: 5, follow: true, loss3d: false, // loss and gradient
+  eta: 0.5, y: 1, wspan: 5, follow: true, loss3d: false, lossArrows: true, // loss and gradient
   w1: 1, w2: -0.6, b2: 0.5, x1: 1.5, x2: 1, xspan: 5, // two-input model
   shade: true, zspan: 8, inputs: 1,                  // display
 };
@@ -281,6 +284,7 @@ const state = { ...DEFAULTS };
 | `eta`, `y` | learning rate, true label of the sample | 3 |
 | `wspan`, `follow` | half-width of the w and b axes, center them on the current w and b | 3 |
 | `loss3d` | show the 3D loss surface | 3 |
+| `lossArrows` | show the tangent and the loss increase / decrease arrows in the loss charts | 3 |
 | `w1`, `w2`, `b2`, `x1`, `x2` | two-input weights, bias, sample | 1, 2, 4 |
 | `xspan` | the 3D charts cover x₁, x₂ ∈ [−xspan, xspan] | 1, 2, 4 |
 | `zspan` | z axes cover [−zspan, zspan] | 1, 2, 4 |
@@ -335,6 +339,7 @@ Controls are bound by `data-` attributes rather than one listener per element:
 | `data-inputs="1"` / `"2"` | buttons of the one/two-input switch (`aria-pressed` shows the choice) |
 | `data-show-inputs="1"` / `"2"` | element shown only for that number of inputs (controls, buttons, legend hints) |
 | `data-loss3d` | element of tab 3 shown only with the 3D loss surface |
+| `data-loss-arrows` | legend entry of tab 3 shown only with the tangent and the loss increase / decrease arrows |
 | `data-reset-view="lin"` | button that resets that 3D view |
 | `data-rot="lin"` | SVG that rotates that 3D view when dragged |
 | `data-probe="x"` / `"z"` | 2D chart in tab 2 whose horizontal axis is x or z, for the pointer probe |
