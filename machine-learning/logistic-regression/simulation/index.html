@@ -267,6 +267,7 @@
     svg.chart .guide { stroke: var(--point); stroke-width: 1.5; stroke-dasharray: 5 4; }
     svg.chart .faint { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 4; opacity: .7; }
     svg.chart .tangent { stroke: var(--tangent); stroke-width: 2; }
+    svg.chart .tangent-plane { fill: var(--tangent); fill-opacity: .2; stroke: var(--tangent); stroke-width: 1.2; stroke-linejoin: round; }
     svg.chart .point { fill: var(--point); stroke: var(--panel); stroke-width: 2; }
     svg.chart .point-off { fill: var(--panel); stroke: var(--point); stroke-width: 2; }
     svg.chart .next { fill: var(--next); stroke: var(--panel); stroke-width: 2; }
@@ -685,12 +686,13 @@
             <svg class="chart" id="chart-loss-b" viewBox="0 0 640 360" role="img" aria-label="Loss as a function of the bias, weight fixed, with its slope and the gradient step"></svg>
             <div class="chart3d" data-loss3d hidden>
               <svg class="chart" id="chart-loss-3d" data-rot="loss" viewBox="0 0 640 480" role="img" aria-label="Loss surface over the weight and the bias, with the current point and the gradient step; drag to rotate"></svg>
-              <p class="note">Drag to rotate. The two blue curves are the charts over w and over b: cuts of this surface through the current point. On each thin level line the loss is constant. In the (w, b) plane, the gradient step crosses these lines at a right angle: the direction in which the loss falls fastest.</p>
+              <p class="note">Drag to rotate. The two blue curves are the charts over w and over b: cuts of this surface through the current point. On each thin level line the loss is constant. In the (w, b) plane, the gradient step crosses these lines at a right angle: the direction in which the loss falls fastest.<span data-loss-plane hidden> The violet plane is tangent to the surface at the current point, and the two lines on it are the tangents of the charts over w and over b. The red arrow follows the gradient (∂L/∂w, ∂L/∂b), where the loss rises fastest, and the green arrow points the opposite way.</span></p>
             </div>
           </div>
           <div class="legend">
             <span><i style="background:var(--curve)"></i>L<sub>CE</sub></span>
             <span data-loss-arrows><i style="background:var(--tangent)"></i>tangent (partial derivative)</span>
+            <span data-loss-plane hidden><i class="box" style="background:var(--tangent)"></i>tangent plane (3D)</span>
             <span data-loss-arrows><i style="background:var(--up)"></i>loss increases</span>
             <span data-loss-arrows><i style="background:var(--down)"></i>loss decreases</span>
             <span><i class="dot" style="background:var(--next)"></i>new point (w<sup>t+1</sup>, b<sup>t+1</sup>)</span>
@@ -1375,14 +1377,14 @@
   // over b are its cuts along the two lines through the current point, drawn in
   // the same color. One gradient step moves the point in w and b at once.
   function lossSurface(id, o) {
-    const { w, b, x, y, wNew, bNew, wd, bd, view } = o;
+    const { w, b, x, y, gw, gb, wNew, bNew, wd, bd, view } = o;
     const f = (u, v) => lossOf(u * x + v, y);
     // the loss is convex, so its maximum over the rectangle is at a corner
     const lmax = Math.max(1.05 * Math.max(...wd.flatMap(u => bd.map(v => f(u, v)))), 0.5);
     const zd = [0, lmax];
-    const { world, proj, z0, floor, grid, axes, aEdge, cEdge } =
+    const { world, proj, pts, z0, floor, grid, axes, aEdge, cEdge } =
       makeScene({ ad: wd, cd: bd, zd, view, aTitle: 'w', cTitle: 'b', zTitle: 'L_CE(w, b)' });
-    let s = `<defs><marker id="${id}-next" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--next)"/></marker></defs>`;
+    let s = `<defs>${['up', 'down', 'next'].map(k => `<marker id="${id}-${k}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--${k})"/></marker>`).join('')}</defs>`;
     s += floor + grid + axes;
 
     const inside = (u, v) => u >= wd[0] && u <= wd[1] && v >= bd[0] && v <= bd[1];
@@ -1432,6 +1434,21 @@
       }
       return d;
     };
+    const L = f(w, b);
+
+    // optional tangent plane T(u, v) = L + gw·(u − w) + gb·(v − b), as wide as
+    // the tangents of the 2D charts and cut to the chart. The loss is convex, so
+    // the plane is under the surface: it is drawn translucent over it.
+    const T = (u, v) => L + gw * (u - w) + gb * (v - b);
+    const hw = (wd[1] - wd[0]) * 0.225, hb = (bd[1] - bd[0]) * 0.225;
+    if (o.arrows) {
+      const a0 = Math.max(w - hw, wd[0]), a1 = Math.min(w + hw, wd[1]);
+      const c0 = Math.max(b - hb, bd[0]), c1 = Math.min(b + hb, bd[1]);
+      let poly = clipHalf([[a0, c0], [a1, c0], [a1, c1], [a0, c1]], gw, gb, T(0, 0));
+      poly = clipHalf(poly, -gw, -gb, lmax - T(0, 0));
+      if (poly.length > 2) s += `<polygon class="tangent-plane" points="${pts(poly, T)}"/>`;
+    }
+
     // the two cuts, each labelled at its high end with the parameter it fixes
     s += `<path class="curve" d="${pathOn(wd[0], b, wd[1], b)}"/>`;
     s += `<path class="curve" d="${pathOn(w, bd[0], w, bd[1])}"/>`;
@@ -1440,8 +1457,33 @@
     s += `<text class="lbl-curve halo" x="${E1[0]}" y="${E1[1] - 8}" text-anchor="middle">b = ${plain(b)}</text>`;
     s += `<text class="lbl-curve halo" x="${E2[0]}" y="${E2[1] - 8}" text-anchor="middle">w = ${plain(w)}</text>`;
 
+    // on the plane: the tangents of the 2D charts, and arrows along the gradient
+    // (steepest rise) and against it (steepest fall)
+    let arrowLabels = '';
+    if (o.arrows) {
+      // part of v − h … v + h inside the range d and the heights of the chart
+      const extent = (v, g, h, d) => {
+        const at = g ? [-L / g, (lmax - L) / g].sort((p, q) => p - q) : [-Infinity, Infinity];
+        return [Math.max(v - h, d[0], v + at[0]), Math.min(v + h, d[1], v + at[1])];
+      };
+      const [u0, u1] = extent(w, gw, hw, wd), [v0, v1] = extent(b, gb, hb, bd);
+      s += segment(proj(u0, b, T(u0, b)), proj(u1, b, T(u1, b)), 'tangent');
+      s += segment(proj(w, v0, T(w, v0)), proj(w, v1, T(w, v1)), 'tangent');
+
+      const g = Math.hypot(gw, gb);
+      if (g > 1e-9) {
+        const P0 = proj(w, b, L);
+        for (const [dir, cls, txt] of [[1, 'up', 'loss ↑'], [-1, 'down', 'loss ↓']]) {
+          const u = w + dir * hw * gw / g, v = b + dir * hb * gb / g;
+          const P1 = proj(u, v, T(u, v));
+          s += `<line class="arrow-${cls}" x1="${P0[0]}" y1="${P0[1]}" x2="${P1[0]}" y2="${P1[1]}" marker-end="url(#${id}-${cls})"/>`;
+          arrowLabels += `<text class="lbl-${cls} halo" x="${P1[0]}" y="${P1[1] + (P1[1] < P0[1] ? -10 : 18)}" text-anchor="middle">${txt}</text>`;
+        }
+      }
+    }
+
     // gradient step along the surface, cut where it leaves the chart
-    const L = f(w, b), LNew = f(wNew, bNew), arrives = inside(wNew, bNew);
+    const LNew = f(wNew, bNew), arrives = inside(wNew, bNew);
     const reach = (v, dv, d) => (dv > 0 ? (d[1] - v) / dv : dv < 0 ? (d[0] - v) / dv : Infinity);
     const k = Math.min(1, reach(w, wNew - w, wd), reach(b, bNew - b, bd));
     const we = w + k * (wNew - w), be = b + k * (bNew - b);
@@ -1459,7 +1501,7 @@
     const label = (P, side, dy, cls, txt) => `<text class="${cls} halo" x="${P[0] + side * 10}" y="${P[1] + dy}" text-anchor="${side > 0 ? 'start' : 'end'}">${txt}</text>`;
     s += label(sp, right ? -1 : 1, -10, 'lbl-point', `L = ${plain(L)}`);
     s += label(np, right ? 1 : -1, 20, 'lbl-next', arrives ? `L⁽ᵗ⁺¹⁾ = ${plain(LNew)}` : `L⁽ᵗ⁺¹⁾ = ${plain(LNew)} (off chart)`);
-    return s;
+    return s + arrowLabels;
   }
 
   function renderLoss() {
@@ -1517,13 +1559,14 @@
       $('chart-loss-w').innerHTML = lossSlice('c3w', { ...overW, lmax, arrows: state.lossArrows });
       $('chart-loss-b').innerHTML = lossSlice('c3b', { ...overB, lmax, arrows: state.lossArrows });
       for (const el of document.querySelectorAll('[data-loss-arrows]')) el.hidden = !state.lossArrows;
+      for (const el of document.querySelectorAll('[data-loss-plane]')) el.hidden = !(state.loss3d && state.lossArrows);
 
       // optional 3D view of the same loss over both parameters
       $('loss-charts').classList.toggle('with3d', state.loss3d);
       for (const el of document.querySelectorAll('[data-loss3d]')) el.hidden = !state.loss3d;
       if (state.loss3d) {
         if (views.loss.auto) views.loss.az = lossAzimuth(x, y);
-        $('chart-loss-3d').innerHTML = lossSurface('c3s', { w, b, x, y, wNew, bNew, wd: overW.d, bd: overB.d, view: views.loss });
+        $('chart-loss-3d').innerHTML = lossSurface('c3s', { w, b, x, y, gw, gb, arrows: state.lossArrows, wNew, bNew, wd: overW.d, bd: overB.d, view: views.loss });
       }
 
       setTex('eq-loss', String.raw`L_{CE}(\hat{y}, y) = -\ln p(y|x) = -\left[\, y \ln \hat{y} + (1 - y) \ln (1 - \hat{y}) \,\right]`);

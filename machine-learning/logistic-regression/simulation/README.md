@@ -108,7 +108,8 @@ charts over the parameters, each with its equations and the current numbers:
    vertical scale, so their slopes can be compared. A note explains the step.
    **Show the tangent and the loss increase / decrease arrows**, a checkbox in
    this section (on by default), shows or hides the tangent line and the red and
-   green arrows in both charts. The slope value stays visible.
+   green arrows in both charts, and the tangent plane and its arrows in the 3D
+   loss surface. The slope values stay visible.
 
 Each chart of a pair is a **slice**: it varies one parameter and keeps the
 other at its current value (written on the axis title). A gradient step
@@ -126,6 +127,11 @@ default), adds L_CE(w, b) as a 3D surface next to the two loss charts:
   are parallel straight lines, w·x + b = constant;
 * the gradient step is a dashed path on the surface from the current point to
   the new one. In the (w, b) plane it is perpendicular to the level lines;
+* with the tangent and arrows option on, a translucent violet **tangent plane**
+  touches the surface at the current point. The two lines on it are the tangents
+  of the 2D charts. The red arrow follows the gradient (∂L/∂w, ∂L/∂b), where the
+  loss rises fastest, and the green arrow points the opposite way. The 2D arrows
+  show one parameter at a time; these combine both;
 * the axes cover the same ranges of w and b as the 2D charts. The vertical
   scale is its own, because the corners of the surface are higher than the cuts;
 * drag rotates it. Until it is dragged, the view is chosen so that the surface
@@ -340,6 +346,7 @@ Controls are bound by `data-` attributes rather than one listener per element:
 | `data-show-inputs="1"` / `"2"` | element shown only for that number of inputs (controls, buttons, legend hints) |
 | `data-loss3d` | element of tab 3 shown only with the 3D loss surface |
 | `data-loss-arrows` | legend entry of tab 3 shown only with the tangent and the loss increase / decrease arrows |
+| `data-loss-plane` | element of tab 3 shown only when both the 3D loss surface and the tangent and arrows are on |
 | `data-reset-view="lin"` | button that resets that 3D view |
 | `data-rot="lin"` | SVG that rotates that 3D view when dragged |
 | `data-probe="x"` / `"z"` | 2D chart in tab 2 whose horizontal axis is x or z, for the pointer probe |
@@ -404,7 +411,9 @@ A small orthographic renderer in SVG, in a 640 × 480 viewBox. It draws
 for any rectangle, and `cellLight()` computes the brightness of a cell. Both are
 shared with `lossSurface(id, o)`, which draws L_CE(w, b) in tab 3. It uses the
 same cells and depth sorting, a pale gray height color, level lines cut with
-`clipHalf`, and the cuts and the gradient step as overlays.
+`clipHalf`, and the cuts, the gradient step and the optional tangent plane with its
+arrows as overlays. The loss is convex, so the plane lies under the surface: it
+is drawn translucent on top, cut to the ranges of the chart.
 
 Colors of the polygons are computed in JavaScript (lighting multiplies RGB),
 so `readTheme()` reads the CSS variables `--pos`, `--neg`, `--curve`, `--panel`
@@ -499,7 +508,7 @@ this:
   browser.
 * The painter's algorithm sorts whole polygons. With extreme weights and
   views, a steep sigmoid surface can show small ordering artifacts. Overlays
-  (sample, drop line, probe level line, cuts and step on the loss surface) are always drawn on top, even when the
+  (sample, drop line, probe level line, cuts, step and tangent plane on the loss surface) are always drawn on top, even when the
   surface should hide them.
 * On narrow screens the composite figures of tabs 2 and 4 scale down with the
   page, and their text gets small.
